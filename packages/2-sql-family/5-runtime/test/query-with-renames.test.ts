@@ -255,21 +255,20 @@ describe('tryQueryWithRenames()', () => {
             ? startActivityOn(this, call)
             : this.ea_startActivityOnRoute(route, call, undefined);
         }
-
+      }
+      class WithOwnQuery extends Extended {
         protected override ea_queryAgainstQueryable<Row>(
           plan: Plan,
           queryable: SqlQueryable,
           options?: ActivityExecuteOptions,
         ): AsyncIterableResult<Row> {
-          if (change !== 'overrides the query') {
-            return super.ea_queryAgainstQueryable<Row>(plan, queryable, options);
-          }
           return super.ea_queryAgainstQueryable<Row>(plan, queryable, {
             ...ifDefined('activityParent', options?.activityParent),
           });
         }
       }
-      return { ...setup, seen, runtime: new Extended(setup.runtimeOptions) };
+      const Changed = change === 'overrides the query' ? WithOwnQuery : Extended;
+      return { ...setup, seen, runtime: new Changed(setup.runtimeOptions) };
     };
 
     it.each(['drops options', 'reads the rows', 'overrides the query'] as const)(
