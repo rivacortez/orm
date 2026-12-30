@@ -125,6 +125,21 @@ describe('a comparison with an undefined operand', () => {
     });
   });
 
+  it('fns gives the advice for the call around it, such as first or a relation filter', async () => {
+    const missing: Condition = (row, { fns }) => fns['eq']?.(row['id'], undefined);
+
+    expect(await refusal(({ Post }) => Post.first(missing))).toMatchObject({
+      fix: expect.stringContaining('without it, first could return any row'),
+    });
+    expect(
+      await refusal(({ Post }) => Post.where((post: Row) => post['comments']?.['some']?.(missing))),
+    ).toMatchObject({
+      fix: expect.stringContaining(
+        'q.where((row) => row.comments.some((r, { fns }) => fns.eq(r.field, value)))',
+      ),
+    });
+  });
+
   it('an operation that is not a comparison does not suggest a where', async () => {
     expect(
       await refusal(({ Post }) =>
