@@ -88,7 +88,7 @@ import {
   type DecodeContext,
   type ListDecoder,
   type RowDecoder,
-  RowDecoding,
+  RowDecoderFactory,
   recordDecoder,
   recordOf,
   sqlNativeArrayListDecoder,
@@ -388,7 +388,7 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
   private readonly driver: SqlDriver<unknown>;
   private readonly familyAdapter: RuntimeFamilyAdapter<Contract<SqlStorage>>;
   private readonly contractCodecs: ContractCodecRegistry;
-  readonly #decoding: RowDecoding;
+  readonly #rowDecoders: RowDecoderFactory;
   private readonly codecDescriptors: CodecDescriptorRegistry;
   private readonly sqlCtx: ActivityContextFields<SqlMiddlewareContext>;
   private readonly verifyContractSignatureOption: VerifyContractSignatureOption;
@@ -497,7 +497,7 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
     this.driver = driver;
     this.familyAdapter = new SqlFamilyAdapter(context.contract, adapter.profile);
     this.contractCodecs = context.contractCodecs;
-    this.#decoding = new RowDecoding(context.contractCodecs);
+    this.#rowDecoders = new RowDecoderFactory(context.contractCodecs);
     this.codecDescriptors = context.codecDescriptors;
     this.sqlCtx = sqlCtx;
     this.verifyContractSignatureOption = verifyContractSignature ?? 'onFirstUse';
@@ -1166,7 +1166,7 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
                 return result.then((all) => {
                   answered?.();
                   const { columns, rows } = all;
-                  const decode = this.#decoding.valuesDecoder(
+                  const decode = this.#rowDecoders.valuesDecoder(
                     columns,
                     decodeContext,
                     codecCtx,
@@ -1283,7 +1283,7 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
       return send({
         exec,
         request: { sql: exec.sql, params: exec.params },
-        decodeContext: this.#decoding.contextOf(exec.ast),
+        decodeContext: this.#rowDecoders.decodeContextFor(exec.ast),
       });
     });
   }

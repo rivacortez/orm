@@ -447,8 +447,8 @@ export class CollectionBase<
     modelName: ModelName,
     options: CollectionInit<TContract>,
   ) {
-    // A copy has its prototype already, see `#createSelf`.
-    if (aggregateReducers.newTargetFor(new.target.prototype) === undefined) {
+    // When `#createSelf` copies a plain collection, it passes a `new.target` that already has the final prototype.
+    if (!aggregateReducers.hasReducers(new.target.prototype)) {
       // First, because V8 then builds the fields on an object that already has its final prototype, which costs less than half as much.
       Object.setPrototypeOf(
         this,
@@ -3186,7 +3186,7 @@ export class CollectionBase<
     // The constructor of a custom class may read `new.target`, so only a plain collection is given another one.
     const newTarget =
       this.constructor === CollectionBase
-        ? aggregateReducers.newTargetFor(Object.getPrototypeOf(this))
+        ? aggregateReducers.knownNewTarget(Object.getPrototypeOf(this))
         : undefined;
     return blindCast<
       Collection<TContract, ModelName, NextRow, NextState>,

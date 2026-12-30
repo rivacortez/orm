@@ -79,7 +79,7 @@ import { isDate } from '@internal/type-implementations/date';
 import { ifDefined } from '@internal/utils/defined';
 import { assertNever, InvariantError } from '@internal/utils/invariant-error';
 import { adapterError } from './adapter-errors';
-import { renderedOnce } from './rendered-once';
+import { cachedColumnsSql } from './cached-columns-sql';
 import type { PostgresContract } from './types';
 
 /**
@@ -357,10 +357,12 @@ function renderProjection(
   contract: PostgresContract,
   pim: ParamIndexMap,
 ): string {
-  return renderedOnce(projection, 'postgres select', () => renderItems(projection, contract, pim));
+  return cachedColumnsSql(projection, 'postgres select', () =>
+    renderProjectionItems(projection, contract, pim),
+  );
 }
 
-function renderItems(
+function renderProjectionItems(
   projection: ReadonlyArray<ProjectionItem>,
   contract: PostgresContract,
   pim: ParamIndexMap,
@@ -384,7 +386,9 @@ function renderReturning(
   contract: PostgresContract,
   pim: ParamIndexMap,
 ): string {
-  return renderedOnce(items, 'postgres returning', () => renderReturnedItems(items, contract, pim));
+  return cachedColumnsSql(items, 'postgres returning', () =>
+    renderReturnedItems(items, contract, pim),
+  );
 }
 
 function renderReturnedItems(

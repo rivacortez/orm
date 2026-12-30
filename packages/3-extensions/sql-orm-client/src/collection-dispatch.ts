@@ -608,7 +608,7 @@ async function rowsWithIncludes<Row>(
   const mapRow = createModelRowMapper(contract, state, namespaceId, modelName);
   const parentRows: RowEnvelope[] = parentRowsRaw.map((raw) => ({ raw, mapped: mapRow(raw) }));
 
-  const decoders: IncludeDecoders = new WeakMap();
+  const plans: IncludeDecodePlans = new WeakMap();
   for (const parent of parentRows) {
     for (const include of state.includes) {
       const value = decodeIncludePayload(
@@ -616,7 +616,7 @@ async function rowsWithIncludes<Row>(
         context,
         include,
         parent.raw[include.alias],
-        decoders,
+        plans,
       );
       parent.mapped[include.relationName] = isThenable(value) ? await value : value;
     }
@@ -676,29 +676,29 @@ function decodeIncludePayload(
   context: CodecExecutionContext,
   include: IncludeExpr,
   raw: unknown,
-  decoders: IncludeDecoders,
+  plans: IncludeDecodePlans,
 ): unknown {
   if (include.scalar) {
     return decodeScalarIncludePayload(contract, context, include, include.scalar, raw);
   }
   if (include.combine) {
-    return decodeCombineIncludePayload(contract, context, include, include.combine, raw, decoders);
+    return decodeCombineIncludePayload(contract, context, include, include.combine, raw, plans);
   }
   const rawChildren = parseIncludedRows(include, raw);
-  let decoder = decoders.get(include);
-  if (!decoder) {
-    decoder = createIncludeDecoder(contract, context, include, decoders);
-    decoders.set(include, decoder);
+  let plan = plans.get(include);
+  if (!plan) {
+    plan = createIncludeDecodePlan(contract, context, include, plans);
+    plans.set(include, plan);
   }
-  return consumeRowInclude(rawChildren, decoder);
+  return consumeRowInclude(rawChildren, plan);
 }
 
-function createIncludeDecoder(
+function createIncludeDecodePlan(
   contract: Contract<SqlStorage>,
   context: CodecExecutionContext,
   include: IncludeExpr,
-  decoders: IncludeDecoders,
-): IncludeDecoder {
+  plans: IncludeDecodePlans,
+): IncludeDecodePlan {
   const { nested, relatedNamespaceId, relatedModelName } = include;
   const columnBindings = new Map<string, IncludedColumnBinding | null>();
   return {
@@ -714,7 +714,7 @@ function createIncludeDecoder(
     nested: nested.includes.map((child) => ({
       name: child.relationName,
       alias: child.alias,
-      consume: (value) => decodeIncludePayload(contract, context, child, value, decoders),
+      consume: (value) => decodeIncludePayload(contract, context, child, value, plans),
     })),
     toOne: isToOneCardinality(include.cardinality),
   };
@@ -754,13 +754,13 @@ async function restInTurn<Item>(
 }
 
 /** Sets `row[name]` to `value`, once it is there. */
-function setValue(
+function setWhenReady(
   row: Record<string, unknown>,
   name: string,
   value: unknown,
 ): PromiseLike<void> | undefined {
   if (isThenable(value)) {
-    // Not `value.then()`: a value that is no promise of ours may return nothing from it.
+    // Not `value.then()`, because the `then()` of somebody else's promise may not return a promise.
     return Promise.resolve(value).then((read) => {
       row[name] = read;
     });
@@ -769,13 +769,13 @@ function setValue(
   return undefined;
 }
 
-type IncludedRows = Record<string, unknown>[] | Record<string, unknown> | null;
+type IncludeValue = Record<string, unknown>[] | Record<string, unknown> | null;
 
-/** The caller's value of an include that reads rows. A promise only when a value in them has to wait. */
+/** Decodes the rows of an include into what the caller gets: an array, or for a to-one relation one row or `null`. Returns a promise only when a value has to wait. */
 function consumeRowInclude(
   rawChildren: readonly Record<string, unknown>[],
-  { mapRow, bindingFor, nested, toOne }: IncludeDecoder,
-): IncludedRows | Promise<IncludedRows> {
+  { mapRow, bindingFor, nested, toOne }: IncludeDecodePlan,
+): IncludeValue | Promise<IncludeValue> {
   const children: Record<string, unknown>[] = [];
   const add = (decoded: Record<string, unknown>): PromiseLike<void> | undefined => {
     const child = mapRow(decoded);
@@ -785,12 +785,12 @@ function consumeRowInclude(
     // polymorphic mapper, which keeps only variant model-field columns and so
     // drops that alias — reading from `child` would lose it.
     return inTurn(nested, ({ name, alias, consume }) =>
-      setValue(child, name, consume(decoded[alias])),
+      setWhenReady(child, name, consume(decoded[alias])),
     );
   };
   const waiting = inTurn(rawChildren, (raw) => {
     const decoded: Record<string, unknown> = {};
-    const row = decodeIncludedStorageRow(raw, bindingFor, decoded);
+    const row = decodeIncludedStorageRowInto(raw, bindingFor, decoded);
     return row === undefined ? add(decoded) : row.then(() => add(decoded));
   });
   const result = () => (toOne ? (children[0] ?? null) : children);
@@ -815,18 +815,17 @@ interface IncludedColumnBinding {
   readonly ctx: SqlCodecCallContext;
 }
 
-/** The row mapper and the column bindings of an include. They are made at the first parent row and used again for the others. */
-interface IncludeDecoder {
+/** What decoding an include needs. It is made at the first parent row and used again for the others. */
+interface IncludeDecodePlan {
   readonly mapRow: StorageRowMapper;
   readonly bindingFor: (key: string) => IncludedColumnBinding | null;
   readonly nested: readonly IncludeConsumer[];
   readonly toOne: boolean;
 }
 
-type IncludeDecoders = WeakMap<IncludeExpr, IncludeDecoder>;
+type IncludeDecodePlans = WeakMap<IncludeExpr, IncludeDecodePlan>;
 
-/** Reads the values of `row` into `decoded`. */
-function decodeIncludedStorageRow(
+function decodeIncludedStorageRowInto(
   row: Readonly<Record<string, unknown>>,
   bindingFor: (key: string) => IncludedColumnBinding | null,
   decoded: Record<string, unknown>,
@@ -834,7 +833,8 @@ function decodeIncludedStorageRow(
   return inTurn(Object.keys(row), (key) => {
     const value = row[key];
     const binding = value === null || value === undefined ? null : bindingFor(key);
-    if (binding !== null) return setValue(decoded, key, decodeIncludedColumnValue(binding, value));
+    if (binding !== null)
+      return setWhenReady(decoded, key, decodeIncludedColumnValue(binding, value));
     decoded[key] = value;
     return undefined;
   });
@@ -1018,7 +1018,7 @@ async function decodeCombineIncludePayload(
   include: IncludeExpr,
   branches: Readonly<Record<string, IncludeCombineBranch>>,
   raw: unknown,
-  decoders: IncludeDecoders,
+  plans: IncludeDecodePlans,
 ): Promise<Record<string, unknown>> {
   const parsed = parseCombineEnvelope(include, raw);
   const result: Record<string, unknown> = {};
@@ -1036,7 +1036,7 @@ async function decodeCombineIncludePayload(
         context,
         syntheticInclude,
         branchRaw,
-        decoders,
+        plans,
       );
     } else {
       result[branchName] = await decodeScalarIncludePayload(

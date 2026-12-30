@@ -15,7 +15,7 @@ import type {
 } from '@internal/sql-relational-core/ast';
 import {
   type ColumnRenames,
-  isSharedColumns,
+  isCacheableColumns,
   readsDirectly,
 } from '@internal/sql-relational-core/family-wiring';
 import { isArrayEqual } from '@internal/utils/array-equal';
@@ -283,7 +283,7 @@ type WaitingColumn = CodecColumn<Codec> & { readonly kind: 'waits' | 'list' };
 /** Reads one row, without a promise unless a column has to wait. */
 export type RowDecoder<Source> = (row: Source) => DecodedRow | Promise<DecodedRow>;
 
-/** How one column is read. It holds nothing of the call that reads it, because queries may share it. */
+/** How one column is read. Several runs of a query may share it, so it must not hold anything that belongs to one run, such as its abort signal. */
 function describeColumn(
   alias: string,
   key: string,
@@ -311,19 +311,19 @@ function describeColumns(
   );
 }
 
-/** A column in one call, with the context that its codec gets there. */
-interface CallColumn<C extends Column = Column> {
+/** A column, with the context that its codec gets in one run of a query. */
+interface ColumnWithContext<C extends Column = Column> {
   readonly column: C;
   readonly ctx: SqlCodecCallContext;
 }
 
 /**
- * The columns with a context for each, made anew for each call as ADR 207 promises, because a codec may keep something by it. The context names the column when the cell comes from a single one, as `wrapDecodeFailure` does; aggregates and computed projections get one without a column.
+ * Gives each column a codec context. The contexts are new for each run of a query, as ADR 207 promises, because a codec may use the object as the key for something that it keeps during the run. The context names the column when the cell comes from a single one, as `wrapDecodeFailure` does; aggregates and computed projections get one without a column.
  */
-function columnsOfCall(
+function withCallContexts(
   columns: readonly Column[],
   { signal }: SqlCodecCallContext,
-): readonly CallColumn[] {
+): readonly ColumnWithContext[] {
   const noColumnCtx: SqlCodecCallContext = signal === undefined ? {} : { signal };
   return columns.map((column) => {
     const ref = 'ref' in column ? column.ref : undefined;
@@ -421,12 +421,12 @@ function missingAliasError(
  */
 function decodeCells(
   cells: Cells,
-  columns: readonly CallColumn[],
+  columns: readonly ColumnWithContext[],
   signal: AbortSignal | undefined,
   listDecoder: ListDecoder,
 ): DecodedRow | Promise<DecodedRow> {
   const decoded: DecodedRow = {};
-  let waiting: CallColumn<WaitingColumn>[] | undefined;
+  let waiting: ColumnWithContext<WaitingColumn>[] | undefined;
   let includes: ColumnBase[] | undefined;
   for (const { column, ctx } of columns) {
     const { key, kind } = column;
@@ -468,7 +468,7 @@ function decodeIncludes(
 async function decodeWaitingCells(
   cells: Cells,
   decoded: DecodedRow,
-  waiting: readonly CallColumn<WaitingColumn>[],
+  waiting: readonly ColumnWithContext<WaitingColumn>[],
   includes: readonly ColumnBase[] | undefined,
   signal: AbortSignal | undefined,
   listDecoder: ListDecoder,
@@ -540,11 +540,11 @@ export function recordDecoder(
   const { aliases, aliasSource } = decodeCtx;
   const renamesInDecoder = renamesIfComplete(aliases, renames);
   const describe = (columns: readonly string[]) =>
-    columnsOfCall(
+    withCallContexts(
       describeColumns(columns, (column) => column, decodeCtx, renamesInDecoder),
       rowCtx,
     );
-  let declared: readonly CallColumn[] | undefined;
+  let declared: readonly ColumnWithContext[] | undefined;
 
   const decode: RowDecoder<Readonly<Record<string, unknown>>> = (row) => {
     checkAborted(rowCtx, 'decode');
@@ -583,59 +583,58 @@ export function recordOf(
   return record;
 }
 
-/** How the rows of one answer are read, whatever call they belong to. */
+/** How to read rows with a certain list of result columns. Every run that gets the same columns can use it. */
 interface ValuesLayout {
-  /** The columns of the answer. */
-  readonly answered: readonly string[];
+  readonly resultColumns: readonly string[];
   readonly renames: ColumnRenames | undefined;
-  /** Whether {@link renames} still have to be given after the decoding. */
-  readonly renamesAfterwards: boolean;
+  /** Whether the columns have to be renamed in the decoded row, because the decoder can't write them under their new keys at once. */
+  readonly renameAfterDecoding: boolean;
   readonly columns: readonly Column[];
   readonly missing: { readonly alias: string; readonly expected: readonly string[] } | undefined;
   readonly aliasSource: DecodeContext['aliasSource'];
 }
 
 function valuesLayout(
-  answered: readonly string[],
+  resultColumns: readonly string[],
   decodeCtx: DecodeContext,
   renames: ColumnRenames | undefined,
 ): ValuesLayout {
-  const { aliases = [...new Set(answered)], aliasSource } = decodeCtx;
+  const { aliases = [...new Set(resultColumns)], aliasSource } = decodeCtx;
   const renamesInDecoder = renamesIfComplete(aliases, renames);
   let missing: string | undefined;
   const position = (alias: string): number => {
-    const index = answered.lastIndexOf(alias);
+    const index = resultColumns.lastIndexOf(alias);
     if (index === -1) missing ??= alias;
     return index;
   };
   const columns = describeColumns(aliases, position, decodeCtx, renamesInDecoder);
   return {
-    answered,
+    resultColumns,
     renames,
-    renamesAfterwards: renames !== renamesInDecoder,
+    renameAfterDecoding: renames !== renamesInDecoder,
     columns,
     missing: missing === undefined ? undefined : { alias: missing, expected: aliases },
     aliasSource,
   };
 }
 
-function layoutDecoder(
+function decoderFromLayout(
   layout: ValuesLayout,
   rowCtx: SqlCodecCallContext,
   listDecoder: ListDecoder,
 ): RowDecoder<readonly unknown[]> {
-  const { answered, renames, missing, aliasSource } = layout;
-  const columns = columnsOfCall(layout.columns, rowCtx);
+  const { resultColumns, renames, missing, aliasSource } = layout;
+  const columns = withCallContexts(layout.columns, rowCtx);
   const decode: RowDecoder<readonly unknown[]> = (values) => {
     checkAborted(rowCtx, 'decode');
     if (missing !== undefined) {
-      const present = [...new Set(answered)];
+      const present = [...new Set(resultColumns)];
       throw missingAliasError(aliasSource, missing.alias, missing.expected, present);
     }
     const cells = blindCast<Cells, 'a list is read at the positions of its values'>(values);
     return decodeCells(cells, columns, rowCtx.signal, listDecoder);
   };
-  return renames !== undefined && layout.renamesAfterwards
+  return renames !== undefined && layout.renameAfterDecoding
     ? renamingDecoder(decode, renames)
     : decode;
 }
@@ -648,23 +647,23 @@ export function valuesDecoder(
   listDecoder: ListDecoder,
   renames?: ColumnRenames,
 ): RowDecoder<readonly unknown[]> {
-  return layoutDecoder(valuesLayout(columns, decodeCtx, renames), rowCtx, listDecoder);
+  return decoderFromLayout(valuesLayout(columns, decodeCtx, renames), rowCtx, listDecoder);
 }
 
-/** How one runtime decodes rows. What the contract decides for a list of columns that queries share is worked out once. */
-export class RowDecoding {
+/** Makes the row decoders of one runtime. What follows from the contract for a list of `cacheableColumns` is worked out once. */
+export class RowDecoderFactory {
   readonly #codecs: ContractCodecRegistry | undefined;
   readonly #contexts = new WeakMap<ReadonlyArray<ProjectionItem>, DecodeContext>();
-  /** The last layout of each context in `#contexts`. */
+  /** The last layout of each context in `#contexts`, or `null` before its first. The layout of any other context is not kept. */
   readonly #layouts = new WeakMap<DecodeContext, ValuesLayout | null>();
 
   constructor(codecs: ContractCodecRegistry | undefined) {
     this.#codecs = codecs;
   }
 
-  contextOf(ast: AnyQueryAst): DecodeContext {
+  decodeContextFor(ast: AnyQueryAst): DecodeContext {
     const columns = ast.kind === 'raw-query' ? undefined : projectionListFromAst(ast);
-    if (columns === undefined || !isSharedColumns(columns)) {
+    if (columns === undefined || !isCacheableColumns(columns)) {
       return buildDecodeContext(ast, this.#codecs);
     }
     let context = this.#contexts.get(columns);
@@ -676,7 +675,7 @@ export class RowDecoding {
     return context;
   }
 
-  /** {@link valuesDecoder}. For a context that is kept, it works out where each column is only when the answer has other columns than the last one, or the caller other renames. */
+  /** Like {@link valuesDecoder}, but for a context in `#contexts` it uses the last layout again when the result columns and the renames are the same. */
   valuesDecoder(
     columns: readonly string[],
     context: DecodeContext,
@@ -684,7 +683,7 @@ export class RowDecoding {
     listDecoder: ListDecoder,
     renames: ColumnRenames | undefined,
   ): RowDecoder<readonly unknown[]> {
-    return layoutDecoder(this.#layoutOf(columns, context, renames), rowCtx, listDecoder);
+    return decoderFromLayout(this.#layoutOf(columns, context, renames), rowCtx, listDecoder);
   }
 
   #layoutOf(
@@ -693,7 +692,7 @@ export class RowDecoding {
     renames: ColumnRenames | undefined,
   ): ValuesLayout {
     const last = this.#layouts.get(context);
-    if (last && last.renames === renames && isArrayEqual(last.answered, columns)) return last;
+    if (last && last.renames === renames && isArrayEqual(last.resultColumns, columns)) return last;
     const layout = valuesLayout(columns, context, renames);
     if (last !== undefined) this.#layouts.set(context, layout);
     return layout;

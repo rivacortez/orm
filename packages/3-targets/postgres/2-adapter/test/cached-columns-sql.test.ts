@@ -5,7 +5,7 @@ import {
   SelectAst,
   TableSource,
 } from '@internal/sql-relational-core/ast';
-import { sharedColumns } from '@internal/sql-relational-core/family-wiring';
+import { cacheableColumns } from '@internal/sql-relational-core/family-wiring';
 import { applicationDomainOf } from '@repo/test-utils';
 import { describe, expect, it } from 'vitest';
 import { TestSqlContractSerializer as SqlContractSerializer } from '../../../../2-sql-family/9-family/test/test-sql-contract-serializer';
@@ -42,11 +42,11 @@ const textOf = (ast: SelectAst | InsertAst) =>
 
 /** What the relational core's list holds, found by the key that this package looks it up by. */
 const madeFrom = (columns: object) =>
-  Reflect.get(columns, Symbol.for('@prisma/made-from-columns')) as Map<string, string>;
+  Reflect.get(columns, Symbol.for('@prisma/columns-sql-cache')) as Map<string, string>;
 
 describe('the text of columns that queries share', () => {
   it('is the same as that of any other list, in a read and in what a write returns', () => {
-    const shared = sharedColumns(items);
+    const shared = cacheableColumns(items);
 
     for (const statement of [statements.read, statements.write, statements.read]) {
       expect(textOf(statement(shared))).toBe(textOf(statement(items)));
@@ -55,7 +55,7 @@ describe('the text of columns that queries share', () => {
   });
 
   it('is made once for reads and once for writes, and kept with the list', () => {
-    const shared = sharedColumns(items);
+    const shared = cacheableColumns(items);
     textOf(statements.read(shared));
     textOf(statements.write(shared));
     const made = madeFrom(shared);

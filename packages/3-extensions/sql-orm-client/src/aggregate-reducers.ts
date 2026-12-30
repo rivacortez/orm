@@ -19,7 +19,7 @@ type NewTarget = () => void;
 export class AggregateReducers {
   readonly #options: AggregateReducersOptions;
   readonly #prototypes = new WeakMap<SqlAggregateDescriptorRegistry, WeakMap<object, object>>();
-  readonly #targets = new WeakMap<object, NewTarget>();
+  readonly #newTargets = new WeakMap<object, NewTarget>();
 
   constructor(options: AggregateReducersOptions) {
     this.#options = options;
@@ -43,8 +43,13 @@ export class AggregateReducers {
   }
 
   /** What `Reflect.construct` takes as `new.target`, so that an object has `prototype` from the start and needs no `Object.setPrototypeOf`. `undefined` for a prototype that {@link prototypeFor} didn't make. */
-  newTargetFor(prototype: object): NewTarget | undefined {
-    return this.#targets.get(prototype);
+  knownNewTarget(prototype: object): NewTarget | undefined {
+    return this.#newTargets.get(prototype);
+  }
+
+  /** Whether {@link prototypeFor} made `prototype`. */
+  hasReducers(prototype: object): boolean {
+    return this.#newTargets.has(prototype);
   }
 
   #createPrototype(classPrototype: object, registry: SqlAggregateDescriptorRegistry): object {
@@ -73,7 +78,7 @@ export class AggregateReducers {
     }
     function target() {}
     target.prototype = prototype;
-    this.#targets.set(prototype, target);
+    this.#newTargets.set(prototype, target);
     return prototype;
   }
 

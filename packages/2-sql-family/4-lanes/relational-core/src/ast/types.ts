@@ -165,7 +165,7 @@ export type JsonObjectEntry = {
 };
 
 /** `values` itself when nobody can change it any more, otherwise a frozen copy. */
-function frozenArrayCopy<T>(values: readonly T[]): ReadonlyArray<T> {
+function frozenArray<T>(values: readonly T[]): ReadonlyArray<T> {
   return Object.isFrozen(values) ? values : Object.freeze([...values]);
 }
 
@@ -527,10 +527,10 @@ export class FunctionSource extends FromSource {
       );
     }
     this.fn = fn;
-    this.args = frozenArrayCopy(args);
+    this.args = frozenArray(args);
     this.alias = alias?.alias;
     this.columnAliases =
-      alias?.columnAliases === undefined ? undefined : frozenArrayCopy(alias.columnAliases);
+      alias?.columnAliases === undefined ? undefined : frozenArray(alias.columnAliases);
     this.ordinality = ordinality;
     this.freeze();
   }
@@ -794,7 +794,7 @@ export class OperationExpr extends Expression {
     super();
     this.method = options.method;
     this.self = options.self;
-    this.args = frozenArrayCopy(options.args ?? []);
+    this.args = frozenArray(options.args ?? []);
     this.returns = options.returns;
     this.lowering = options.lowering;
     this.freeze();
@@ -836,7 +836,7 @@ export class RawExpr extends Expression {
     readonly returns: ParamSpec;
   }) {
     super();
-    this.parts = frozenArrayCopy(options.parts);
+    this.parts = frozenArray(options.parts);
     this.returns = options.returns;
     this.freeze();
   }
@@ -942,13 +942,13 @@ export class WindowFuncExpr extends Expression {
   }) {
     super();
     this.fn = options.fn;
-    this.args = options.args && options.args.length > 0 ? frozenArrayCopy(options.args) : [];
+    this.args = options.args && options.args.length > 0 ? frozenArray(options.args) : [];
     this.partitionBy =
       options.partitionBy && options.partitionBy.length > 0
-        ? frozenArrayCopy(options.partitionBy)
+        ? frozenArray(options.partitionBy)
         : undefined;
     this.orderBy =
-      options.orderBy && options.orderBy.length > 0 ? frozenArrayCopy(options.orderBy) : undefined;
+      options.orderBy && options.orderBy.length > 0 ? frozenArray(options.orderBy) : undefined;
     this.freeze();
   }
 
@@ -995,7 +995,7 @@ export class FunctionCallExpr extends Expression {
   constructor(fn: string, args: ReadonlyArray<AnyExpression>) {
     super();
     this.fn = fn;
-    this.args = frozenArrayCopy(args);
+    this.args = frozenArray(args);
     this.freeze();
   }
 
@@ -1116,7 +1116,7 @@ export class JsonObjectExpr extends Expression {
 
   constructor(entries: ReadonlyArray<JsonObjectEntry>) {
     super();
-    this.entries = frozenArrayCopy(entries.map((entry) => Object.freeze({ ...entry })));
+    this.entries = frozenArray(entries.map((entry) => Object.freeze({ ...entry })));
     this.freeze();
   }
 
@@ -1221,7 +1221,7 @@ export class JsonArrayAggExpr extends Expression {
     super();
     this.expr = expr;
     this.onEmpty = onEmpty;
-    this.orderBy = orderBy && orderBy.length > 0 ? frozenArrayCopy(orderBy) : undefined;
+    this.orderBy = orderBy && orderBy.length > 0 ? frozenArray(orderBy) : undefined;
     this.freeze();
   }
 
@@ -1259,7 +1259,7 @@ export class ListExpression extends Expression {
 
   constructor(values: ReadonlyArray<AnyExpression>) {
     super();
-    this.values = frozenArrayCopy(values);
+    this.values = frozenArray(values);
     this.freeze();
   }
 
@@ -1379,7 +1379,7 @@ export class AndExpr extends Expression {
 
   constructor(exprs: ReadonlyArray<AnyExpression>) {
     super();
-    this.exprs = frozenArrayCopy(exprs);
+    this.exprs = frozenArray(exprs);
     this.freeze();
   }
 
@@ -1413,7 +1413,7 @@ export class OrExpr extends Expression {
 
   constructor(exprs: ReadonlyArray<AnyExpression>) {
     super();
-    this.exprs = frozenArrayCopy(exprs);
+    this.exprs = frozenArray(exprs);
     this.freeze();
   }
 
@@ -1631,33 +1631,38 @@ export class ProjectionItem extends AstNode {
 }
 
 /**
- * The key under which a list of {@link sharedColumns} holds what was made from it: a `Map` from a use, such as `postgres select`, to the SQL text of the list for that use.
+ * The property of a list of {@link cacheableColumns} that caches the SQL text made from it: a `Map` from a purpose, such as `postgres select`, to the text.
  *
- * The key is registered, because an adapter is another published package and looks it up by its name, see `renderedOnce` in the PostgreSQL adapter. The two packages can be installed in different patch versions. So within a major version, the name of the key and the meaning of each entry can't change; for another meaning, take another use. An adapter that finds no `Map` there writes the text itself.
+ * An adapter is another published package, possibly at another patch version, and finds this property through `Symbol.for`, see `cachedColumnsSql` in the PostgreSQL adapter. So within a major version, neither the name of the symbol nor the meaning of a purpose can change; for another meaning, add another purpose. An adapter that finds no `Map` writes the text itself.
  */
-const madeFromColumns = Symbol.for('@prisma/made-from-columns');
+const columnsSqlCache = Symbol.for('@prisma/columns-sql-cache');
 
 /**
- * A frozen list of plain columns that many queries use, such as all columns of a model. What is made from it, such as its SQL text, is made once and kept with it. Only for lists that the contract decides, because each stays in memory as long as its owner keeps it.
+ * A frozen list of plain columns for many queries, such as all columns of a model. What is made from it, such as its SQL text, is made once and kept with it. Use it only for lists that follow from the contract, whose number is limited: their owners keep them, so one for each selection of an application would let the memory grow without a limit.
  */
-export function sharedColumns(columns: readonly ProjectionItem[]): ReadonlyArray<ProjectionItem> {
-  if (!columns.every(({ expr }) => expr.kind === 'column-ref')) {
-    throw new InvariantError('A shared list holds plain columns only');
+export function cacheableColumns(
+  columns: readonly ProjectionItem[],
+): ReadonlyArray<ProjectionItem> {
+  const other = columns.find(({ expr }) => expr.kind !== 'column-ref');
+  if (other !== undefined) {
+    throw new InvariantError(
+      `The column list of several queries can only have columns of a table, and "${other.alias}" is a ${other.expr.kind}. This is a bug in Prisma ORM, please report it.`,
+    );
   }
-  const shared = [...columns];
-  Object.defineProperty(shared, madeFromColumns, { value: new Map<string, string>() });
-  return Object.freeze(shared);
+  const cacheable = [...columns];
+  Object.defineProperty(cacheable, columnsSqlCache, { value: new Map<string, string>() });
+  return Object.freeze(cacheable);
 }
 
-export function isSharedColumns(columns: ReadonlyArray<ProjectionItem>): boolean {
-  return madeFromColumns in columns;
+export function isCacheableColumns(columns: ReadonlyArray<ProjectionItem>): boolean {
+  return columnsSqlCache in columns;
 }
 
-/** The items that may hold a parameter: none of a list of plain columns. */
-function paramsPossibleIn(
+/** The items to search for parameters. A list of {@link cacheableColumns} has none. */
+function itemsThatMayHoldParams(
   columns: ReadonlyArray<ProjectionItem> | undefined,
 ): ReadonlyArray<ProjectionItem> {
-  return columns === undefined || isSharedColumns(columns) ? [] : columns;
+  return columns === undefined || isCacheableColumns(columns) ? [] : columns;
 }
 
 export type LimitOffsetValue = number | AnyExpression;
@@ -1694,7 +1699,7 @@ export class LockingClause extends AstNode {
   constructor(options: LockingClauseOptions) {
     super();
     this.strength = options.strength;
-    this.of = options.of && options.of.length > 0 ? frozenArrayCopy(options.of) : undefined;
+    this.of = options.of && options.of.length > 0 ? frozenArray(options.of) : undefined;
     this.waitPolicy = options.waitPolicy;
     this.freeze();
   }
@@ -1742,24 +1747,23 @@ export class SelectAst extends QueryAst {
     checkLimitOffset('limit', options.limit);
     checkLimitOffset('offset', options.offset);
     this.from = options.from;
-    this.joins =
-      options.joins && options.joins.length > 0 ? frozenArrayCopy(options.joins) : undefined;
-    this.projection = frozenArrayCopy(options.projection);
+    this.joins = options.joins && options.joins.length > 0 ? frozenArray(options.joins) : undefined;
+    this.projection = frozenArray(options.projection);
     this.where = options.where;
     this.orderBy =
-      options.orderBy && options.orderBy.length > 0 ? frozenArrayCopy(options.orderBy) : undefined;
+      options.orderBy && options.orderBy.length > 0 ? frozenArray(options.orderBy) : undefined;
     this.distinct = options.distinct;
     this.distinctOn =
       options.distinctOn && options.distinctOn.length > 0
-        ? frozenArrayCopy(options.distinctOn)
+        ? frozenArray(options.distinctOn)
         : undefined;
     this.groupBy =
-      options.groupBy && options.groupBy.length > 0 ? frozenArrayCopy(options.groupBy) : undefined;
+      options.groupBy && options.groupBy.length > 0 ? frozenArray(options.groupBy) : undefined;
     this.having = options.having;
     this.limit = options.limit;
     this.offset = options.offset;
     this.locking =
-      options.locking && options.locking.length > 0 ? frozenArrayCopy(options.locking) : undefined;
+      options.locking && options.locking.length > 0 ? frozenArray(options.locking) : undefined;
     this.freeze();
   }
 
@@ -1990,7 +1994,7 @@ export class SelectAst extends QueryAst {
       }
     }
 
-    for (const projection of paramsPossibleIn(this.projection)) {
+    for (const projection of itemsThatMayHoldParams(this.projection)) {
       if (!(projection.expr.kind === 'literal')) {
         pushRefs(projection.expr.collectParamRefs());
       }
@@ -2077,7 +2081,7 @@ export class InsertOnConflict extends AstNode {
 
   constructor(columns: ReadonlyArray<ColumnRef>, action: AnyInsertOnConflictAction) {
     super();
-    this.columns = frozenArrayCopy(columns);
+    this.columns = frozenArray(columns);
     this.action = action;
     this.freeze();
   }
@@ -2121,7 +2125,7 @@ export class InsertAst extends QueryAst {
     this.table = table;
     this.rows = freezeRows(rows);
     this.onConflict = onConflict;
-    this.returning = returning && returning.length > 0 ? frozenArrayCopy(returning) : undefined;
+    this.returning = returning && returning.length > 0 ? frozenArray(returning) : undefined;
     this.freeze();
   }
 
@@ -2181,7 +2185,7 @@ export class InsertAst extends QueryAst {
         refs.push(...value.collectParamRefs());
       }
     }
-    for (const item of paramsPossibleIn(this.returning)) {
+    for (const item of itemsThatMayHoldParams(this.returning)) {
       if (item.expr.kind !== 'literal') {
         refs.push(...item.expr.collectParamRefs());
       }
@@ -2211,7 +2215,7 @@ export class UpdateAst extends QueryAst {
     this.table = table;
     this.set = frozenRecordCopy(set);
     this.where = where;
-    this.returning = returning && returning.length > 0 ? frozenArrayCopy(returning) : undefined;
+    this.returning = returning && returning.length > 0 ? frozenArray(returning) : undefined;
     this.freeze();
   }
 
@@ -2248,7 +2252,7 @@ export class UpdateAst extends QueryAst {
     if (this.where) {
       refs.push(...this.where.collectParamRefs());
     }
-    for (const item of paramsPossibleIn(this.returning)) {
+    for (const item of itemsThatMayHoldParams(this.returning)) {
       if (item.expr.kind !== 'literal') {
         refs.push(...item.expr.collectParamRefs());
       }
@@ -2275,7 +2279,7 @@ export class DeleteAst extends QueryAst {
     super();
     this.table = table;
     this.where = where;
-    this.returning = returning && returning.length > 0 ? frozenArrayCopy(returning) : undefined;
+    this.returning = returning && returning.length > 0 ? frozenArray(returning) : undefined;
     this.freeze();
   }
 
@@ -2304,7 +2308,7 @@ export class DeleteAst extends QueryAst {
     if (this.where) {
       refs.push(...this.where.collectParamRefs());
     }
-    for (const item of paramsPossibleIn(this.returning)) {
+    for (const item of itemsThatMayHoldParams(this.returning)) {
       if (item.expr.kind !== 'literal') {
         refs.push(...item.expr.collectParamRefs());
       }
@@ -2408,7 +2412,7 @@ export class RawQueryAst extends QueryAst {
     readonly result: RawQueryResult;
   }) {
     super();
-    this.parts = frozenArrayCopy(options.parts);
+    this.parts = frozenArray(options.parts);
     this.result = frozenRawQueryResult(options.result);
     this.freeze();
   }

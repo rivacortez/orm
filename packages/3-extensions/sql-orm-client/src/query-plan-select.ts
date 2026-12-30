@@ -24,8 +24,8 @@ import {
   WindowFuncExpr,
 } from '@internal/sql-relational-core/ast';
 import {
+  cacheableColumns,
   codecRefForStorageColumn,
-  sharedColumns,
 } from '@internal/sql-relational-core/family-wiring';
 import type { SqlQueryPlan } from '@internal/sql-relational-core/plan';
 import type { SqlAggregateDescriptorRegistry } from '@internal/sql-relational-core/query-lane-context';
@@ -117,15 +117,17 @@ function jsonEntryProjection(
   return new NativeJsonValueProjection(value);
 }
 
-/** Every column of a model that a read without `select()` asks for. The contract decides the list, so the queries of a model share one. */
-function allColumns(
+/** The columns of `table` that a read without `select()` asks for. The contract decides the list, so all queries of the model use one. */
+function defaultProjection(
   contract: Contract<SqlStorage>,
   model: readonly [namespaceId: string, modelName: string],
   table: AliasedTable,
 ): ReadonlyArray<ProjectionItem> {
   const { namespaceId, tableName } = table.storage;
-  return cachedFor(contract, ['allColumns', ...model, namespaceId, tableName, table.alias], () =>
-    sharedColumns(buildProjection(contract, model, table, undefined)),
+  return cachedFor(
+    contract,
+    ['defaultProjection', ...model, namespaceId, tableName, table.alias],
+    () => cacheableColumns(buildProjection(contract, model, table, undefined)),
   );
 }
 
@@ -1696,7 +1698,7 @@ function buildSelectAst(
   }
   const addressed = addressedModel(contract, namespaceId, modelName, state.variantValue);
   const columns = ownColumns(contract, modelName, state);
-  // `buildDedupedTableSource` wraps for `.distinct(cols)`, aliased back to the root alias, so SQL `DISTINCT` is not applied here.
+  // `buildDedupedTableSource` implements `.distinct(cols)` with a derived table that has the alias of the root. So `distinct` is `undefined` below.
   const { source, where } = buildDedupedTableSource(
     contract,
     state,
@@ -1733,7 +1735,7 @@ function ownColumns(
 ): ReadonlyArray<ProjectionItem> {
   const addressed = addressedModel(contract, root.storage.namespaceId, modelName, variantValue);
   return selectedFields === undefined
-    ? allColumns(contract, addressed, root)
+    ? defaultProjection(contract, addressed, root)
     : buildProjection(contract, addressed, root, selectedFields);
 }
 

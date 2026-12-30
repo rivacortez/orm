@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   BinaryExpr,
   ColumnRef,
-  isSharedColumns,
+  cacheableColumns,
+  isCacheableColumns,
   ParamRef,
   ProjectionItem,
   SelectAst,
-  sharedColumns,
   TableSource,
 } from '../../src/ast/types';
 import { collectOrderedParamRefs } from '../../src/ast/util';
@@ -15,9 +15,9 @@ const column = (name: string) => ProjectionItem.of(name, ColumnRef.of('users', n
 const names = (columns: ReadonlyArray<ProjectionItem>) =>
   columns.map(({ alias }) => alias).join(', ');
 
-describe('a shared list of columns', () => {
+describe('a list of cacheable columns', () => {
   it('stays the same list in every query that selects it', () => {
-    const columns = sharedColumns([column('id')]);
+    const columns = cacheableColumns([column('id')]);
     const select = SelectAst.from(TableSource.named('users'))
       .withProjection(columns)
       .withWhere(new BinaryExpr('eq', ColumnRef.of('users', 'id'), ParamRef.of(1)))
@@ -29,7 +29,7 @@ describe('a shared list of columns', () => {
 
   it('is not changed with the list it was made from', () => {
     const given = [column('id')];
-    const columns = sharedColumns(given);
+    const columns = cacheableColumns(given);
     given.push(column('email'));
 
     expect(names(columns)).toBe('id');
@@ -37,15 +37,15 @@ describe('a shared list of columns', () => {
   });
 
   it('refuses anything but plain columns, such as a parameter', () => {
-    expect(() => sharedColumns([ProjectionItem.of('one', ParamRef.of(1))])).toThrow(
-      'plain columns only',
+    expect(() => cacheableColumns([ProjectionItem.of('one', ParamRef.of(1))])).toThrow(
+      '"one" is a param-ref',
     );
   });
 
   it('is told from any other list, also from a copy of it', () => {
     const other = Object.freeze([column('id')]);
-    const columns = sharedColumns(other);
+    const columns = cacheableColumns(other);
 
-    expect([columns, other, [...columns]].map(isSharedColumns)).toEqual([true, false, false]);
+    expect([columns, other, [...columns]].map(isCacheableColumns)).toEqual([true, false, false]);
   });
 });

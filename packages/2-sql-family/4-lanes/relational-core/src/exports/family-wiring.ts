@@ -5,16 +5,16 @@ export type { LockConflict, LockWaitRequest } from '../ast/locking';
 export { lockIncompatible, lockWaitPolicyOf } from '../ast/locking';
 export { readsDirectly, writesDirectly } from '../ast/sync-codec';
 export {
+  cacheableColumns,
   checkLimitOffset,
   collectTableSources,
   isAggregateFn,
+  isCacheableColumns,
   isOrderByDirection,
   isOrderByNulls,
   isQueryAst,
-  isSharedColumns,
   isWhereExpr,
   refuseReservedResultColumn,
-  sharedColumns,
 } from '../ast/types';
 export { isAggregateProjection } from '../ast/util';
 export { codecRefForStorageColumn } from '../codec-ref-for-column';
