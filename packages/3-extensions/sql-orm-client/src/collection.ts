@@ -447,14 +447,11 @@ export class CollectionBase<
     modelName: ModelName,
     options: CollectionInit<TContract>,
   ) {
-    // When `#createSelf` copies a plain collection, it passes a `new.target` that already has the final prototype.
-    if (!aggregateReducers.hasReducers(new.target.prototype)) {
-      // First, because V8 then builds the fields on an object that already has its final prototype, which costs less than half as much.
-      Object.setPrototypeOf(
-        this,
-        aggregateReducers.prototypeFor(new.target.prototype, ctx.context.aggregateDescriptors),
-      );
-    }
+    // First, because V8 then builds the fields on an object that already has its final prototype, which costs less than half as much.
+    Object.setPrototypeOf(
+      this,
+      aggregateReducers.prototypeFor(new.target.prototype, ctx.context.aggregateDescriptors),
+    );
     this.ctx = ctx;
     this.contract = ctx.context.contract;
     this.modelName = modelName;
@@ -3172,29 +3169,17 @@ export class CollectionBase<
       CollectionConstructor<TContract>,
       'runtime collection subclasses preserve the Collection constructor contract'
     >(this.constructor);
-    const args: ConstructorParameters<CollectionConstructor<TContract>> = [
-      this.ctx,
-      this.modelName,
-      {
+    return blindCast<
+      Collection<TContract, ModelName, NextRow, NextState>,
+      'runtime collection cloning erases projected row and state generics'
+    >(
+      new Ctor(this.ctx, this.modelName, {
         tableName: this.tableName,
         namespaceId: this.namespaceId,
         state,
         registry: this.registry,
         includeRefinementMode: this.includeRefinementMode,
-      },
-    ];
-    // The constructor of a custom class may read `new.target`, so only a plain collection is given another one.
-    const newTarget =
-      this.constructor === CollectionBase
-        ? aggregateReducers.findNewTargetFor(Object.getPrototypeOf(this))
-        : undefined;
-    return blindCast<
-      Collection<TContract, ModelName, NextRow, NextState>,
-      'runtime collection cloning erases projected row and state generics'
-    >(
-      newTarget === undefined
-        ? new Ctor(...args)
-        : Reflect.construct(CollectionBase, args, newTarget),
+      }),
     );
   }
 

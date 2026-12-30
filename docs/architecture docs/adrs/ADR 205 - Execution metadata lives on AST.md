@@ -108,7 +108,9 @@ Rejected. The AST is strictly richer than any flat metadata — it captures expr
 
 ### Treat sidecar fields as an opportunistic cache of AST-derived information
 
-Rejected. A cache needs a correctness invariant that specifies when it is valid and when it is stale. The rewrite problem returns as soon as middleware enters the picture: any rewrite invalidates the cache, but there is no mechanism to detect or express that invalidation. A cache is an optimization, and the AST walk is not on a hot path that warrants the complexity.
+Rejected. A cache needs a correctness invariant that specifies when it is valid and when it is stale. The rewrite problem returns as soon as middleware enters the picture: any rewrite invalidates the cache, but there is no mechanism to detect or express that invalidation. A cache is an optimization, and it would have to pay for this complexity.
+
+One thing is kept, in a form to which this objection doesn't apply: what is made from the list of all columns of a model, which the contract decides. That is its SQL text in the PostgreSQL adapter, and in the SQL runtime the codec of each column and how to read the last answer. It is kept for the frozen list itself, and not for a query. A middleware that rewrites the columns puts another list into the AST, for which nothing is kept. So what is kept can't be stale, and the AST stays the only source ([ADR 210](ADR%20210%20-%20Prepared%20Statements%20-%20Author%20Surface%20and%20Driver%20SPI.md)).
 
 ### Require `ProjectionItem.codecId`
 

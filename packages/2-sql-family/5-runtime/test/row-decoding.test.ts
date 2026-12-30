@@ -131,6 +131,16 @@ describe('the decoder of a list of columns that queries share', () => {
     expect(decoderFor(answer)([1, 'a'])).toEqual({ id: 1, email: 'a' });
   });
 
+  it('is made again when a driver fills the same array with other columns', () => {
+    const { decoderFor } = codecThatSeesContexts(withColumnsCache(withCodec));
+    const refilled = ['id', 'email'];
+    expect(decoderFor(refilled)([1, 'a'])).toEqual({ id: 1, email: 'a' });
+
+    refilled.splice(0, 2, 'email', 'id');
+
+    expect(decoderFor(refilled)(['a', 1])).toEqual({ id: 1, email: 'a' });
+  });
+
   it('is made again for other names', () => {
     const decoderFor = decoders(withColumnsCache(columns));
 

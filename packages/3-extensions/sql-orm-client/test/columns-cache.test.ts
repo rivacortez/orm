@@ -112,6 +112,21 @@ describe('the columns a write returns', () => {
     expect(first && hasColumnsCache(first)).toBe(true);
   });
 
+  it('are a list for each alias of the table', () => {
+    const contract = getTestContract();
+    const { root, scope } = tablesForTable(contract, 'users');
+    const aliasesReturnedFor = (table: typeof root) =>
+      new Set(
+        returningProjection(contract, 'User', table, undefined).map(
+          ({ expr }) => expr.kind === 'column-ref' && expr.table,
+        ),
+      );
+    const other = scope.aliasTable(root.storage);
+
+    expect(aliasesReturnedFor(root)).toEqual(new Set([root.alias]));
+    expect(aliasesReturnedFor(other)).toEqual(new Set([other.alias]));
+  });
+
   it('are a list for each model, also when a model and its variants are stored in one table', () => {
     const contract = buildStiPolyContract();
     const users = tablesForTable(contract, 'users').root;

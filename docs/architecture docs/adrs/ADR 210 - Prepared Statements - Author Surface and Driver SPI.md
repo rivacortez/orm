@@ -64,7 +64,7 @@ A few things to notice:
 - **The execution scope is always explicit.** The first argument is a `RuntimeQueryable` — the top-level runtime, an explicit connection, or an active transaction (or its `TransactionContext`). The same `PreparedStatement` redirects between them without re-preparation; there is no implicit binding back to the runtime that produced it.
 - **The first query allocates a server-side handle; the second reuses it.** Subsequent queries against the same connection skip both lowering and parsing.
 
-Without `prepare`, an ad-hoc `db.user.select(...).where(...).all()` (or `.build()` + `runtime.query(plan)`) runs as before: lowered every time, parsed by the server every time, and the framework keeps no state about it. An adapter may keep one part of the text: the list of all columns of a model, which the contract decides and not the query. The PostgreSQL adapter does, for queries that read nothing else.
+Without `prepare`, an ad-hoc `db.user.select(...).where(...).all()` (or `.build()` + `runtime.query(plan)`) runs as before: lowered every time, parsed by the server every time, and the framework keeps no SQL of it. For the list of all columns of a model, which the contract decides and not the query, it may keep what is made from the list. The PostgreSQL adapter keeps its text. The SQL runtime keeps the codec of each column and, for an answer that arrives whole, the names of the last answer's columns and where each one is. Both do so only for a statement whose result is exactly these columns, whether a read or a write returns them.
 
 ## Design principles
 

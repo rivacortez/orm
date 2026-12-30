@@ -692,8 +692,10 @@ export class RowDecoderFactory {
   ): ValuesLayout {
     const last = this.#layouts.get(context);
     if (last && last.renames === renames && isArrayEqual(last.resultColumns, columns)) return last;
-    const layout = valuesLayout(columns, context, renames);
-    if (last !== undefined) this.#layouts.set(context, layout);
+    if (last === undefined) return valuesLayout(columns, context, renames);
+    // A copy, because a driver may fill the same array again for its next answer.
+    const layout = valuesLayout([...columns], context, renames);
+    this.#layouts.set(context, layout);
     return layout;
   }
 }

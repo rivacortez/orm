@@ -77,7 +77,7 @@ async toWire(value: string, ctx: SqlCodecCallContext) {
 
 `fromWire`, `toWire` and their synchronous forms take the call context as their second argument; leave it out when you don't use it. `SqlCodecCallContext` comes from `@internal/sql-relational-core/ast`.
 
-- **Never return a promise from `fromWireSync` or `toWireSync`.** Nothing awaits them, so the promise itself would end up in the row or be sent to the driver.
+- **Never return a promise from `fromWireSync` or `toWireSync`.** Except in the rows of an ORM `include`, nothing awaits them, so the promise itself would end up in the row or be sent to the driver.
 - **A codec that reads more than it writes** names what it reads in the fifth type parameter. `pg/bytea@1` writes a `Uint8Array` but also reads the hex text that [an include carries](#rows-the-database-returns-as-json): `SyncCodecImpl<Id, Traits, Uint8Array, Uint8Array, Uint8Array | string>`.
 - **A subclass of a codec that never waits** overrides `fromWireSync` or `toWireSync`. It may override `fromWire` or `toWire` instead when its own code has to wait; that override is then awaited.
 - **A codec that waits is called after the ones that don't.** The values of a statement's row, or its parameters, whose codecs never wait are converted first. When one of them fails, no codec that waits is called for that row or statement, and the caller gets the first codec's error. Don't rely on a codec that waits being called for every value, for example to write an audit entry.
