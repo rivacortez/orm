@@ -9,7 +9,7 @@ import {
 import type { RuntimeScope, SqlOrmPlan } from '../src/runtime-scope';
 
 const plan = {} as SqlOrmPlan<{ user_id: number }>;
-const names = { user_id: 'userId' };
+const renames = { user_id: 'userId' };
 
 function handle() {
   const rows = new AsyncIterableResult<never>({} as RowSource<never>);
@@ -19,13 +19,13 @@ function handle() {
 }
 
 describe('tryQueryWithRenames()', () => {
-  it('sends the names in the options of a query that nothing replaced, and returns its rows', () => {
+  it('sends the renames in the options of a query that nothing replaced, and returns its rows', () => {
     const { own, rows } = handle();
 
-    expect(tryQueryWithRenames(own, plan, names)).toBe(rows);
+    expect(tryQueryWithRenames(own, plan, renames)).toBe(rows);
     const [sent, options] = vi.mocked(own.query).mock.calls[0] ?? [];
     expect(sent).toBe(plan);
-    expect(columnRenamesOf(options)).toBe(names);
+    expect(columnRenamesOf(options)).toBe(renames);
   });
 
   it('sends nothing on a queryable without a query of its own, or with another one in its place', () => {
@@ -34,7 +34,7 @@ describe('tryQueryWithRenames()', () => {
 
     for (const target of [scope, replaced]) {
       expect(hasOriginalQuery(target)).toBe(false);
-      expect(tryQueryWithRenames(target, plan, names)).toBeUndefined();
+      expect(tryQueryWithRenames(target, plan, renames)).toBeUndefined();
       expect(target.query).not.toHaveBeenCalled();
     }
   });

@@ -55,19 +55,19 @@ const cells = [1, 2, ['a', 'b'], '[{"id":3}]'];
 const record = Object.fromEntries(columns.map((column, index) => [column, cells[index]]));
 
 const decoders = {
-  'a list of values': async (context: DecodeContext, names: Record<string, string>) =>
-    valuesDecoder(columns, context, {}, sqlNativeArrayListDecoder, names)(cells),
-  'a record': async (context: DecodeContext, names: Record<string, string>) =>
-    recordDecoder(context, {}, sqlNativeArrayListDecoder, names)(record),
+  'a list of values': async (context: DecodeContext, renames: Record<string, string>) =>
+    valuesDecoder(columns, context, {}, sqlNativeArrayListDecoder, renames)(cells),
+  'a record': async (context: DecodeContext, renames: Record<string, string>) =>
+    recordDecoder(context, {}, sqlNativeArrayListDecoder, renames)(record),
 };
 
 describe.each(Object.entries(decoders))(
   'a row decoded from %s under other names',
   (_name, decode) => {
     it('has every kind of column under its name, in the order of the columns', async () => {
-      const names = { id: 'key', created_at: 'createdAt', tags: 'labels', posts: 'articles' };
+      const renames = { id: 'key', created_at: 'createdAt', tags: 'labels', posts: 'articles' };
 
-      const row = await decode(contextOf({}), names);
+      const row = await decode(contextOf({}), renames);
 
       expect(row).toEqual({
         key: 'd:1',
@@ -79,9 +79,9 @@ describe.each(Object.entries(decoders))(
     });
 
     it('keeps apart columns that swap their names', async () => {
-      const names = { id: 'created_at', created_at: 'id', tags: 'tags', posts: 'posts' };
+      const renames = { id: 'created_at', created_at: 'id', tags: 'tags', posts: 'posts' };
 
-      expect(await decode(contextOf({}), names)).toMatchObject({ created_at: 'd:1', id: 'w:2' });
+      expect(await decode(contextOf({}), renames)).toMatchObject({ created_at: 'd:1', id: 'w:2' });
     });
 
     it('lacks a column without a name, also when another one has that name', async () => {
@@ -115,7 +115,7 @@ describe.each(Object.entries(decoders))(
 );
 
 describe('tryQueryWithRenames()', () => {
-  const names = { id: 'key' };
+  const renames = { id: 'key' };
   const call = { kind: 'test-call', contentHash: async () => 'hash' } as const;
 
   describe.each(answers)('on a handle, with a driver that answers %s', (answer) => {
@@ -127,7 +127,7 @@ describe('tryQueryWithRenames()', () => {
             const setup = queryRowsSetup({ answer, ids: [1, 2], waits: waiting, withoutOnRow });
             const handle = await startActivityOn(setup.runtime, call);
             const rows = named
-              ? tryQueryWithRenames(handle, setup.plan, names)
+              ? tryQueryWithRenames(handle, setup.plan, renames)
               : handle.query(setup.plan);
 
             expect(rows && (await read(rows as never))).toEqual(
@@ -143,7 +143,7 @@ describe('tryQueryWithRenames()', () => {
     it('sends nothing before the first read, and refuses once the activity has ended', async () => {
       const setup = queryRowsSetup({ answer });
       const handle = await startActivityOn(setup.runtime, call);
-      const rows = tryQueryWithRenames(handle, setup.plan, names);
+      const rows = tryQueryWithRenames(handle, setup.plan, renames);
       await handle.end({ outcome: 'succeeded' });
 
       await expect(rows?.toArray()).rejects.toMatchObject({
@@ -156,8 +156,8 @@ describe('tryQueryWithRenames()', () => {
       const setup = queryRowsSetup({ answer, ids: [1] });
       const late = await withTransaction(setup.runtime, async (tx) => {
         const handle = await startActivityOn(tx, call);
-        expect(await tryQueryWithRenames(handle, setup.plan, names)).toEqual([{ key: 1 }]);
-        return { rows: tryQueryWithRenames(handle, setup.plan, names) };
+        expect(await tryQueryWithRenames(handle, setup.plan, renames)).toEqual([{ key: 1 }]);
+        return { rows: tryQueryWithRenames(handle, setup.plan, renames) };
       });
 
       await expect(late.rows?.toArray()).rejects.toMatchObject({
@@ -185,7 +185,7 @@ describe('tryQueryWithRenames()', () => {
     );
 
     for (const target of [setup.runtime, ...inRuntime, ...inTransaction]) {
-      expect(tryQueryWithRenames(target, setup.plan, names)).toBeUndefined();
+      expect(tryQueryWithRenames(target, setup.plan, renames)).toBeUndefined();
     }
   });
 
@@ -216,7 +216,7 @@ describe('tryQueryWithRenames()', () => {
       onTestFinished(() => spy.mockRestore());
       const handle = await startActivityOn(setup.runtime, call);
 
-      expect(tryQueryWithRenames(handle, setup.plan, names)).toBeUndefined();
+      expect(tryQueryWithRenames(handle, setup.plan, renames)).toBeUndefined();
       expect(await handle.query(setup.plan)).toEqual([{ id: 1 }]);
       expect(seen).toEqual([{ id: 1 }]);
     },
@@ -278,7 +278,7 @@ describe('tryQueryWithRenames()', () => {
         const { runtime, plan, seen } = extended(change);
         const handle = await runtime.start();
 
-        expect(tryQueryWithRenames(handle, plan, names)).toBeUndefined();
+        expect(tryQueryWithRenames(handle, plan, renames)).toBeUndefined();
         expect(await handle.query(plan)).toEqual([{ id: 1 }]);
         expect(seen).toEqual(change === 'reads the rows' ? [{ id: 1 }] : []);
       },
