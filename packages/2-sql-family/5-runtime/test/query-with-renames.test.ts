@@ -1,6 +1,6 @@
 import { type AsyncIterableResult, mapRows } from '@internal/framework-components/runtime';
 import type { SqlQueryable } from '@internal/sql-relational-core/ast';
-import { queryNamed } from '@internal/sql-relational-core/family-wiring';
+import { tryQueryWithRenames } from '@internal/sql-relational-core/family-wiring';
 import type { RuntimeScope } from '@internal/sql-relational-core/types';
 import { blindCast } from '@internal/utils/casts';
 import { ifDefined } from '@internal/utils/defined';
@@ -114,7 +114,7 @@ describe.each(Object.entries(decoders))(
   },
 );
 
-describe('queryNamed()', () => {
+describe('tryQueryWithRenames()', () => {
   const names = { id: 'key' };
   const call = { kind: 'test-call', contentHash: async () => 'hash' } as const;
 
@@ -126,7 +126,9 @@ describe('queryNamed()', () => {
           for (const named of [false, true]) {
             const setup = queryRowsSetup({ answer, ids: [1, 2], waits: waiting, withoutOnRow });
             const handle = await startActivityOn(setup.runtime, call);
-            const rows = named ? queryNamed(handle, setup.plan, names) : handle.query(setup.plan);
+            const rows = named
+              ? tryQueryWithRenames(handle, setup.plan, names)
+              : handle.query(setup.plan);
 
             expect(rows && (await read(rows as never))).toEqual(
               named ? [{ key: 1 }, { key: 2 }] : [{ id: 1 }, { id: 2 }],
@@ -141,7 +143,7 @@ describe('queryNamed()', () => {
     it('sends nothing before the first read, and refuses once the activity has ended', async () => {
       const setup = queryRowsSetup({ answer });
       const handle = await startActivityOn(setup.runtime, call);
-      const rows = queryNamed(handle, setup.plan, names);
+      const rows = tryQueryWithRenames(handle, setup.plan, names);
       await handle.end({ outcome: 'succeeded' });
 
       await expect(rows?.toArray()).rejects.toMatchObject({
@@ -154,8 +156,8 @@ describe('queryNamed()', () => {
       const setup = queryRowsSetup({ answer, ids: [1] });
       const late = await withTransaction(setup.runtime, async (tx) => {
         const handle = await startActivityOn(tx, call);
-        expect(await queryNamed(handle, setup.plan, names)).toEqual([{ key: 1 }]);
-        return { rows: queryNamed(handle, setup.plan, names) };
+        expect(await tryQueryWithRenames(handle, setup.plan, names)).toEqual([{ key: 1 }]);
+        return { rows: tryQueryWithRenames(handle, setup.plan, names) };
       });
 
       await expect(late.rows?.toArray()).rejects.toMatchObject({
@@ -183,7 +185,7 @@ describe('queryNamed()', () => {
     );
 
     for (const target of [setup.runtime, ...inRuntime, ...inTransaction]) {
-      expect(queryNamed(target, setup.plan, names)).toBeUndefined();
+      expect(tryQueryWithRenames(target, setup.plan, names)).toBeUndefined();
     }
   });
 
@@ -214,7 +216,7 @@ describe('queryNamed()', () => {
       onTestFinished(() => spy.mockRestore());
       const handle = await startActivityOn(setup.runtime, call);
 
-      expect(queryNamed(handle, setup.plan, names)).toBeUndefined();
+      expect(tryQueryWithRenames(handle, setup.plan, names)).toBeUndefined();
       expect(await handle.query(setup.plan)).toEqual([{ id: 1 }]);
       expect(seen).toEqual([{ id: 1 }]);
     },
@@ -223,7 +225,7 @@ describe('queryNamed()', () => {
   describe('on a runtime that somebody else extends', () => {
     type Plan = Parameters<RuntimeScope['query']>[0];
 
-    /** A runtime with the parts of `setup`'s and one change by its author. */
+    /** A subclass of the runtime, with the same options as the runtime of `setup`, that changes one thing, as an extension might. */
     const extended = (change: 'drops options' | 'reads the rows' | 'overrides the query') => {
       const setup = queryRowsSetup({ ids: [1] });
       const seen: unknown[] = [];
@@ -276,7 +278,7 @@ describe('queryNamed()', () => {
         const { runtime, plan, seen } = extended(change);
         const handle = await runtime.start();
 
-        expect(queryNamed(handle, plan, names)).toBeUndefined();
+        expect(tryQueryWithRenames(handle, plan, names)).toBeUndefined();
         expect(await handle.query(plan)).toEqual([{ id: 1 }]);
         expect(seen).toEqual(change === 'reads the rows' ? [{ id: 1 }] : []);
       },

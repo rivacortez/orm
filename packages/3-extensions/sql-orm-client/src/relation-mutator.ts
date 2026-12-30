@@ -6,7 +6,7 @@ import { ifDefined } from '@internal/utils/defined';
 import { isRecord } from '@internal/utils/guards';
 import { addressedName } from './collection-contract';
 import { withScopeCopy } from './collection-tables';
-import { createModelAccessor, createModelCallbackTools } from './model-accessor';
+import { createModelAccessor, modelCallbackToolsOf } from './model-accessor';
 import { ormError } from './orm-errors';
 import type {
   CollectionState,
@@ -74,7 +74,7 @@ function dataOf<TContract extends Contract<SqlStorage>, ModelName extends string
         tables,
         related.state.variantValue,
       ),
-      createModelCallbackTools(
+      modelCallbackToolsOf(
         context,
         related.namespaceId,
         related.modelName,

@@ -134,7 +134,7 @@ import {
 } from './include-descriptors';
 import { assertPreparableIncludes } from './include-strategy';
 import { assertLockCompatible } from './lock-guards';
-import { createModelAccessor, createModelCallbackTools } from './model-accessor';
+import { createModelAccessor, modelCallbackToolsOf } from './model-accessor';
 import { assertCursorCompatibleOrder, assertDistinctOnCompatibleOrder } from './order-by-guards';
 import {
   asPreparedOrmCall,
@@ -706,7 +706,7 @@ export class CollectionBase<
     tables: CollectionTables,
     place?: CallPlace,
   ): ModelCallbackTools<TContract, ModelName, State['nsId'], State['variantValue']> {
-    return createModelCallbackTools(
+    return modelCallbackToolsOf(
       this.ctx.context,
       this.namespaceId,
       this.modelName,

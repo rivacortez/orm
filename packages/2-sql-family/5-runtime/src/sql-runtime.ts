@@ -48,10 +48,10 @@ import {
 } from '@internal/sql-relational-core/ast';
 import type { CodecTypesBase } from '@internal/sql-relational-core/expression';
 import {
-  columnNamesOf,
-  hasOwnQuery,
-  type OwnQueryTarget,
-  ownQuery,
+  columnRenamesOf,
+  hasOriginalQuery,
+  type OriginalQueryTarget,
+  originalQuery,
   type PreparedExecuteRequest,
   sharedGetter,
 } from '@internal/sql-relational-core/family-wiring';
@@ -302,11 +302,11 @@ export interface ActivityRoute {
   readonly runtimeWork: boolean;
 }
 
-/** The member of a route that this file makes, with the route's own `query`. A route by somebody else lacks it, and one made from ours has another `query`: its author may drop options that they don't know, or read and keep rows by column. */
-const ownRouteQuery = Symbol('ownRouteQuery');
+/** Marks a route that this file made, and holds its original `query`. When the member is missing, or isn't the `query` of the route, somebody else wrote or changed the route. Column renames must not be sent through such a route, because its author may drop options that they don't know, or read and keep rows by column. */
+const originalRouteQuery = Symbol('originalRouteQuery');
 
-interface OwnRoute extends ActivityRoute {
-  readonly [ownRouteQuery]?: ActivityRoute['query'];
+interface RouteWithOriginalQuery extends ActivityRoute {
+  readonly [originalRouteQuery]: ActivityRoute['query'];
 }
 
 function isExecutionPlan(plan: SqlExecutionPlan | SqlQueryPlan): plan is SqlExecutionPlan {
@@ -720,10 +720,10 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
   /** Taken when the module loads, because a tracing tool may replace the method on the class. */
   static readonly #builtInQuery = SqlRuntimeBase.prototype.ea_queryAgainstQueryable;
 
-  /** Whether only our own code handles the rows of `route`: neither the route nor the way this runtime sends a query is somebody else's. */
-  #handlesRowsOf(route: OwnRoute): boolean {
+  /** Whether nobody replaced the `query` of `route`, or the method with which this runtime sends a query. Then only our own code sees the rows. */
+  #hasOriginalQuery(route: ActivityRoute & Partial<RouteWithOriginalQuery>): boolean {
     return (
-      route[ownRouteQuery] === route.query &&
+      route[originalRouteQuery] === route.query &&
       this.ea_queryAgainstQueryable === SqlRuntimeBase.#builtInQuery
     );
   }
@@ -734,7 +734,7 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
     scope: ActivityRoute['scope'],
     parent: () => ActivityParent | undefined,
     options: Pick<ActivityRoute, 'transaction' | 'runtimeWork'>,
-  ): OwnRoute {
+  ): RouteWithOriginalQuery {
     const query = <Row>(plan: SqlOrmPlan<Row>, executeOptions: ActivityExecuteOptions) =>
       this.ea_queryAgainstQueryable<Row>(plan, queryable, { ...executeOptions, scope });
     return {
@@ -742,7 +742,7 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
       parent,
       ...options,
       query,
-      [ownRouteQuery]: query,
+      [originalRouteQuery]: query,
       execute: (plan, executeOptions) =>
         this.ea_executeStatisticsAgainstQueryable(plan, queryable, { ...executeOptions, scope }),
       preparedQuery: <Params, Row>(
@@ -929,14 +929,14 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
     const handle = blindCast<
       Writable<
         ActivityHandle<K> &
-          Partial<OwnQueryTarget> &
+          Partial<OriginalQueryTarget> &
           PreparedStatementQueryTarget &
           PreparedStatementExecuteTarget
       >,
       'the members it lacks are assigned next'
     >(members);
     handle[activitySource] = { startActivity, planContentHash };
-    if (this.#handlesRowsOf(route)) handle[ownQuery] = members.query;
+    if (this.#hasOriginalQuery(route)) handle[originalQuery] = members.query;
     handle[preparedStatementQuery] = queryPrepared;
     handle[preparedStatementExecute] = executePrepared;
     return handle;
@@ -1131,8 +1131,13 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
         },
         open: (run) =>
           bind(run, codecCtx, async ({ exec, request, decodeContext }) => {
-            const names = columnNamesOf(options);
-            const decodeRow = recordDecoder(decodeContext, codecCtx, this.getListDecoder(), names);
+            const renames = columnRenamesOf(options);
+            const decodeRow = recordDecoder(
+              decodeContext,
+              codecCtx,
+              this.getListDecoder(),
+              renames,
+            );
             transaction?.assertOpen();
             await this.setupDriverExecution(exec);
             sent = { exec, at: Date.now() };
@@ -1164,7 +1169,7 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
                     decodeContext,
                     codecCtx,
                     this.getListDecoder(),
-                    names,
+                    renames,
                   );
                   whole = { columns, decode };
                   return rows;
@@ -2157,7 +2162,7 @@ function guardedTransactionContext(
   function guardedHandle<K extends ClientActivityKind>(
     handle: ActivityHandle<K>,
   ): ActivityHandle<K> &
-    Partial<OwnQueryTarget> &
+    Partial<OriginalQueryTarget> &
     PreparedStatementQueryTarget &
     PreparedStatementExecuteTarget {
     const source = guardedSource(handle);
@@ -2179,14 +2184,14 @@ function guardedTransactionContext(
     const guarded = blindCast<
       Writable<
         ActivityHandle<K> &
-          Partial<OwnQueryTarget> &
+          Partial<OriginalQueryTarget> &
           PreparedStatementQueryTarget &
           PreparedStatementExecuteTarget
       >,
       'the members it lacks are assigned next'
     >(members);
     guarded[activitySource] = source;
-    if (hasOwnQuery(handle)) guarded[ownQuery] = queryable.query;
+    if (hasOriginalQuery(handle)) guarded[originalQuery] = queryable.query;
     guarded[preparedStatementQuery] = queryable[preparedStatementQuery];
     guarded[preparedStatementExecute] = queryable[preparedStatementExecute];
     return guarded;

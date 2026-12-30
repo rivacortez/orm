@@ -24,7 +24,7 @@ import {
 } from '@internal/framework-components/runtime';
 import type { SqlStorage, StorageColumn } from '@internal/sql-contract/types';
 import type { Codec, SqlCodecCallContext } from '@internal/sql-relational-core/ast';
-import { queryNamed, readsDirectly } from '@internal/sql-relational-core/family-wiring';
+import { readsDirectly, tryQueryWithRenames } from '@internal/sql-relational-core/family-wiring';
 import type { Preparable } from '@internal/sql-relational-core/plan';
 import type { RuntimeScope } from '@internal/sql-relational-core/types';
 import { blindCast } from '@internal/utils/casts';
@@ -537,18 +537,18 @@ export function describeCollectionQuery<Row>(
     const query = describeExecutionRows<Row>(options);
     const { contract } = context;
     // The rows of a polymorphic model have fields that depend on the row.
-    const names =
+    const renames =
       resolvePolymorphismInfo(contract, namespaceId, modelName) === undefined
         ? getModelColumnFields(contract, namespaceId, modelName)
         : undefined;
     const rows = (scope: RuntimeScope): AsyncIterableResult<Row> => {
-      const named = names && queryNamed(scope, query.plan, names);
-      return named === undefined
+      const renamed = renames && tryQueryWithRenames(scope, query.plan, renames);
+      return renamed === undefined
         ? runQuery(scope, query)
         : blindCast<
             AsyncIterableResult<Row>,
             'collection row generic is supplied by the caller and matched to the selected model shape'
-          >(named);
+          >(renamed);
     };
     return { hashInput: planHashInput(() => query.plan), rows };
   }
