@@ -720,8 +720,8 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
   /** Taken when the module loads, because a tracing tool may replace the method on the class. */
   static readonly #builtInQuery = SqlRuntimeBase.prototype.ea_queryAgainstQueryable;
 
-  /** Whether nobody replaced the `query` of `route`, or the method with which this runtime sends a query. Then only our own code sees the rows. */
-  #hasOriginalQuery(route: ActivityRoute & Partial<RouteWithOriginalQuery>): boolean {
+  /** Whether nobody replaced the `query` of `route`, nor the method with which this runtime sends a query. */
+  #onlyOwnCodeSeesRows(route: ActivityRoute & Partial<RouteWithOriginalQuery>): boolean {
     return (
       route[originalRouteQuery] === route.query &&
       this.ea_queryAgainstQueryable === SqlRuntimeBase.#builtInQuery
@@ -936,7 +936,7 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
       'the members it lacks are assigned next'
     >(members);
     handle[activitySource] = { startActivity, planContentHash };
-    if (this.#hasOriginalQuery(route)) handle[originalQuery] = members.query;
+    if (this.#onlyOwnCodeSeesRows(route)) handle[originalQuery] = members.query;
     handle[preparedStatementQuery] = queryPrepared;
     handle[preparedStatementExecute] = executePrepared;
     return handle;
