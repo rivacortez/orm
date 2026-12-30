@@ -64,6 +64,7 @@ import {
   buildMtiJoins,
   buildPrimaryKeyJoinOn,
   buildStateWhere,
+  variantsJoinedBy,
   wrapWithRowNumberDedup,
 } from './query-plan-source';
 import { augmentSelectionForJoinColumns } from './selection-shaping';
@@ -1694,10 +1695,7 @@ function buildSelectAst(
     assertDistinctOnCompatibleOrder(state.orderBy, state.distinctOn.length);
   }
   const addressed = addressedModel(contract, namespaceId, modelName, state.variantValue);
-  const columns =
-    state.selectedFields === undefined
-      ? allColumns(contract, addressed, root)
-      : buildProjection(contract, addressed, root, state.selectedFields);
+  const columns = ownColumns(contract, modelName, state);
   // `buildDedupedTableSource` wraps for `.distinct(cols)`, aliased back to the root alias, so SQL `DISTINCT` is not applied here.
   const { source, where } = buildDedupedTableSource(
     contract,
@@ -1726,6 +1724,32 @@ function buildSelectAst(
     offset: state.offset,
     locking: state.locking,
   });
+}
+
+function ownColumns(
+  contract: Contract<SqlStorage>,
+  modelName: string,
+  { tables: { root }, variantValue, selectedFields }: CollectionState,
+): ReadonlyArray<ProjectionItem> {
+  const addressed = addressedModel(contract, root.storage.namespaceId, modelName, variantValue);
+  return selectedFields === undefined
+    ? allColumns(contract, addressed, root)
+    : buildProjection(contract, addressed, root, selectedFields);
+}
+
+/** The columns `collectionSelectAst` reads, when it reads only the collection's own table: `undefined` when it joins the tables of variants. */
+export function columnsReadWithoutJoins(
+  contract: Contract<SqlStorage>,
+  modelName: string,
+  state: CollectionState,
+): readonly ProjectionItem[] | undefined {
+  const { namespaceId } = state.tables.root.storage;
+  const polyInfo = resolvePolymorphismInfo(contract, namespaceId, modelName);
+  if (polyInfo && variantsJoinedBy(polyInfo, state.variantValue).length > 0) {
+    return undefined;
+  }
+  const { projectionState, projection } = buildRootPolymorphism(contract, state, modelName);
+  return [...ownColumns(contract, modelName, projectionState), ...projection];
 }
 
 function buildRootPolymorphism(
