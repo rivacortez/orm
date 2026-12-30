@@ -282,5 +282,16 @@ describe('tryQueryWithRenames()', () => {
         expect(seen).toEqual(change === 'reads the rows' ? [{ id: 1 }] : []);
       },
     );
+
+    it('leaves it to the caller in a transaction, too: overrides the query', async () => {
+      const { runtime, plan } = extended('overrides the query');
+
+      await withTransaction(runtime, async (tx) => {
+        const handle = await startActivityOn(tx, call);
+
+        expect(tryQueryWithRenames(handle, plan, renames)).toBeUndefined();
+        expect(await handle.query(plan)).toEqual([{ id: 1 }]);
+      });
+    });
   });
 });

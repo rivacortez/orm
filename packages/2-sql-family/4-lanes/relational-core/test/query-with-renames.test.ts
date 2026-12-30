@@ -2,8 +2,8 @@ import { AsyncIterableResult, type RowSource } from '@internal/framework-compone
 import { describe, expect, it, vi } from 'vitest';
 import {
   columnRenamesOf,
-  hasOriginalQuery,
-  originalQuery,
+  isOwnQuery,
+  markOwnQuery,
   tryQueryWithRenames,
 } from '../src/query-with-renames';
 import type { RuntimeScope, SqlOrmPlan } from '../src/runtime-scope';
@@ -14,8 +14,23 @@ const renames = { user_id: 'userId' };
 function handle() {
   const rows = new AsyncIterableResult<never>({} as RowSource<never>);
   const query = vi.fn(() => rows) as RuntimeScope['query'];
-  const scope: RuntimeScope = { query, execute: async () => ({ affectedRows: 0 }) };
-  return { scope, own: { ...scope, [originalQuery]: query }, rows };
+  markOwnQuery(query);
+  const own: RuntimeScope = { query, execute: async () => ({ affectedRows: 0 }) };
+  return { own, rows };
+}
+
+/** A proxy that hands out one wrapper for each object and function, as a tracing tool may. */
+function remembering(own: RuntimeScope): RuntimeScope {
+  const wrappers = new Map<unknown, object>();
+  const wrap = <T>(value: T): T => {
+    if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
+    const wrapper =
+      wrappers.get(value) ??
+      new Proxy(value, { get: (target, key) => wrap(Reflect.get(target, key)) });
+    wrappers.set(value, wrapper);
+    return wrapper as T;
+  };
+  return wrap(own);
 }
 
 describe('tryQueryWithRenames()', () => {
@@ -28,15 +43,17 @@ describe('tryQueryWithRenames()', () => {
     expect(columnRenamesOf(options)).toBe(renames);
   });
 
-  it('sends nothing on a queryable without a query of its own, or with another one in its place', () => {
-    const { scope, own } = handle();
-    const replaced = { ...own, query: vi.fn() as RuntimeScope['query'] };
+  it.each<[string, (own: RuntimeScope) => RuntimeScope]>([
+    ['another query in its place', (own) => ({ ...own, query: vi.fn() as RuntimeScope['query'] })],
+    ['a proxy of its query', (own) => ({ ...own, query: new Proxy(own.query, {}) })],
+    ['a proxy that wraps every function, and always in the same one', remembering],
+  ])('sends nothing on a queryable with %s', (_what, change) => {
+    const { own } = handle();
+    const target = change(own);
 
-    for (const target of [scope, replaced]) {
-      expect(hasOriginalQuery(target)).toBe(false);
-      expect(tryQueryWithRenames(target, plan, renames)).toBeUndefined();
-      expect(target.query).not.toHaveBeenCalled();
-    }
+    expect(isOwnQuery(target.query)).toBe(false);
+    expect(tryQueryWithRenames(target, plan, renames)).toBeUndefined();
+    expect(own.query).not.toHaveBeenCalled();
   });
 });
 
