@@ -4,6 +4,8 @@ title: "A layer opens what a query needs on the first read of its rows"
 description: "A layer of Prisma ORM that opens something before it passes on the rows of another result, such as a connection, does so on the first read, with `rowsOnFirstRead`. If what it opened has to be closed, that happens once, and the layer learns how the reading ended. The function is public and stands in the framework, as an exception from the rule that the framework gets no new concept and no code only to share it."
 x-presents: [POS-39610, POS-68106, POS-80833]
 x-belongs-to: "/design/subjects/runtime-and-middleware.md"
+x-concerns:
+  - "/design/subjects/packages-and-layering.md"
 ---
 
 # ADR 366 — A layer opens what a query needs on the first read of its rows
@@ -20,8 +22,17 @@ import { rowsOnFirstRead } from '@prisma/orm-framework/components/runtime';
 // `plan` is the query, and `RoleSession` is a connection that acts as the role.
 return rowsOnFirstRead((session: RoleSession) => session.query(plan), {
   open: () => openRoleSession(),
-  close: (session, end) =>
-    end.outcome === 'failed' ? session.destroy(end.error) : session.release(),
+  close: (session, end) => {
+    switch (end.outcome) {
+      case 'succeeded':
+      case 'stopped':
+        return session.release();
+      case 'failed':
+        return session.destroy(end.error);
+      default:
+        return session.destroy(); // an outcome that a later release adds
+    }
+  },
 });
 ```
 
@@ -45,6 +56,10 @@ A layer that does more than open something can implement `RowSource` itself. Tha
 
 A layer could then give a broken connection back.
 
+**An outcome that `close` doesn't know counts as a failure.** A later release may add an outcome, so the type has a member for it ([ADR 341](ADR%20341%20-%20A%20set%20of%20values%20that%20may%20grow%20is%20open%2C%20and%20its%20type%20says%20so.md)). `close` then does the same as after `failed`, but gets no error. In the example, it destroys the connection. That costs one connection that may have been good. To give it back could hand a broken one to the next query.[^POS-88296]
+
+[^POS-88296]: **POS-88296.** A layer that closes what `rowsOnFirstRead` opened, and gets an outcome that it does not know, does the same as after a failure. *Applies to:* every `close` that a layer of Prisma ORM passes to `rowsOnFirstRead`, on every database.
+
 ## Why
 
 **Why one function.** If a layer took the connection when `query()` is called, a query that nobody reads would hold it for ever. So the layer has to wait for the first read. The simplest way to do something before the first row is an async generator around the rows. But a generator hands over one row at a time, with several promises for each. Awaiting a result then reads it row by row, even when every row is already in memory. A `RowSource` avoids that, but has to get right what a generator does by itself: overlapping reads, a caller who stops early, and errors in each step.
@@ -58,6 +73,8 @@ A layer could then give a broken connection back.
 **The exception rests on the method for loops.** Without it, a loop would be as fast with a `RowSource` in each layer. The rows of an ORM call and of `tx.query()` come from the function for the same reason: a `RowSource` of their own would cost a loop a promise for each row.
 
 **Why it also takes `assertCanRead`.** Without it, `db.transaction()` would need a layer of its own to refuse rows, outside the framework. Loops over many rows in a transaction would then gain nothing.
+
+**The exception is for this one function.** For all other code, the rule holds as it stands, also for code that several families would like to share.[^POS-39610]
 
 ## Consequences
 
