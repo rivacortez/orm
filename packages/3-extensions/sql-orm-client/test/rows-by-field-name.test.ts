@@ -11,10 +11,14 @@ import {
   startActivityOn,
   withTransaction,
 } from '@internal/sql-runtime';
-import postgresTarget from '@internal/target-postgres/runtime';
+import postgresTarget, { PostgresContractSerializer } from '@internal/target-postgres/runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { orm } from '../src/orm';
-import { getTestContext } from './helpers';
+import type { Contract } from './fixtures/polymorphism/generated/contract';
+import polymorphicContractJson from './fixtures/polymorphism/generated/contract.json' with {
+  type: 'json',
+};
+import { buildTestContextFromContract, getTestContext } from './helpers';
 
 const copies = vi.hoisted(() => ({ made: 0 }));
 
@@ -35,15 +39,19 @@ vi.mock('../src/collection-runtime', async (importOriginal) => {
 class TestRuntime extends SqlRuntimeBase {}
 
 const post = { id: 1, title: 'Hello', userId: 7, views: 0 };
-const columns = ['id', 'title', 'user_id', 'views', 'embedding'];
-const cells = ['1', 'Hello', '7', '0', null];
+const storedPost = { id: '1', title: 'Hello', user_id: '7', views: '0', embedding: null };
 
-function runtimeWith(wholeAnswers: boolean) {
+function runtimeWith(
+  wholeAnswers: boolean,
+  row: Record<string, unknown> = storedPost,
+  context: ConstructorParameters<typeof TestRuntime>[0]['context'] = getTestContext(),
+) {
+  const columns = Object.keys(row);
   const queryable = {
     query: async function* () {
-      yield Object.fromEntries(columns.map((column, index) => [column, cells[index]])) as never;
+      yield { ...row } as never;
     },
-    ...(wholeAnswers ? { queryAll: async () => ({ columns, rows: [cells] }) } : {}),
+    ...(wholeAnswers ? { queryAll: async () => ({ columns, rows: [Object.values(row)] }) } : {}),
     execute: async () => ({ affectedRows: 0 }),
   };
   const begin = async (): Promise<SqlTransaction> => ({
@@ -67,7 +75,7 @@ function runtimeWith(wholeAnswers: boolean) {
     createSqlExecutionStack({ target: postgresTarget, adapter: postgresAdapter, extensions: [] }),
   );
   return new TestRuntime({
-    context: getTestContext(),
+    context,
     adapter,
     driver,
     verifyContractSignature: false,
@@ -145,5 +153,42 @@ it('copies the rows of a read through something that wraps the runtime’s query
 
   expect(await postsOn(wrapper).all()).toEqual([post]);
   expect(copies.made).toBe(1);
+  await runtime.close();
+});
+
+it('copies the rows of a model with variants, whose fields depend on the row', async () => {
+  const contract = new PostgresContractSerializer().deserializeContract<Contract>(
+    polymorphicContractJson,
+  );
+  const context = buildTestContextFromContract(contract);
+  const stored = {
+    id: '2',
+    title: 'Dark',
+    type: 'feature',
+    severity: null,
+    project_id: '3',
+    reporter_id: null,
+    pinned_by_id: null,
+    bug_assignee_person_id: null,
+    features__priority: '7',
+    features__feature_assignee_person_id: null,
+    epics__scope: null,
+  };
+  const runtime = runtimeWith(true, stored, context);
+
+  const tasks = await orm({ context, runtime }).public.Task.all();
+
+  expect(tasks).toEqual([
+    {
+      id: 2,
+      title: 'Dark',
+      type: 'feature',
+      projectId: 3,
+      reporterId: null,
+      pinnedById: null,
+      priority: 7,
+      assigneeId: null,
+    },
+  ]);
   await runtime.close();
 });
