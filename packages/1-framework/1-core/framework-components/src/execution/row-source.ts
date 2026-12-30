@@ -66,7 +66,11 @@ export async function readAll<Row, Out>(
     try {
       read.push(map(next.value));
     } catch (error) {
-      await rows.return().catch(closingFailed);
+      try {
+        await rows.return();
+      } catch (closingError) {
+        closingFailed(closingError);
+      }
       throw error;
     }
   }
@@ -87,6 +91,10 @@ const consumers = {
   mappedResult: {
     by: 'another result that was made from it',
     suggestion: 'Read the result that was made from this one.',
+  },
+  otherResult: {
+    by: 'another result made from the same rows',
+    suggestion: 'Make only one result from each StatementRows.',
   },
 } as const;
 
@@ -248,7 +256,11 @@ export class MappedRows<In, Out> implements DirectRows<Out> {
   /** Closes the rows and rejects with `error`, also when closing fails. */
   async #stopAfter(error: unknown): Promise<never> {
     this.#finished = true;
-    await this.#rows.return().catch(() => undefined);
+    try {
+      await this.#rows.return();
+    } catch {
+      // The caller gets the first error.
+    }
     throw error;
   }
 }
