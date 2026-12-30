@@ -7,7 +7,7 @@
 (not exported) class DataTypeValueRecord<J extends JsonValue>
 (not exported) const CODEC_TRAITS: readonly ["equality", "order", "boolean", "numeric", "textual"]
 (not exported) const PARAM_REF_MUTATOR_BRAND: unique symbol
-(not exported) const nextRow: unique symbol
+(not exported) const nextSkippingQueue: unique symbol
 (not exported) interface ArgTypeOutput, readonly optional property claims?: (arg: ExpressionAst) => boolean
 (not exported) interface ArgTypeOutput, readonly required property label: string
 (not exported) interface ArgTypeOutput, readonly required property parse: (arg: ExpressionAst, ctx: Ctx) => Result<T, readonly PslDiagnostic[]>
@@ -1685,7 +1685,7 @@
 ./components/runtime: class RuntimeCore, required method execute(plan: TPlan, options?: RuntimeExecuteOptions): Promise<RuntimeStatementStats>
 ./components/runtime: class RuntimeCore, required method query<Row>(plan: TPlan & { readonly _row?: Row; }, options?: RuntimeExecuteOptions): AsyncIterableResult<Row>
 ./components/runtime: class StatementRows, constructor(body: StatementRowsBody<TExec, TMutator, TContext, Row>)
-./components/runtime: class StatementRows, required method [RowSource]<Out>(map: (row: Row) => Out, closingFailed?: (error: unknown) => void): Promise<Out[]>
+./components/runtime: class StatementRows, required method [RowSource]<Out>(map: (row: Row) => Out): Promise<Out[]>
 ./components/runtime: class StatementRows, required method [Symbol.asyncDispose](): Promise<void>
 ./components/runtime: class StatementRows, required method [Symbol.asyncIterator](): this
 ./components/runtime: class StatementRows, required method next(): Promise<IteratorResult<Row, void>>
@@ -1708,8 +1708,8 @@
 ./components/runtime: function isRuntimeError(error: unknown): error is RuntimeErrorEnvelope
 ./components/runtime: function mapRows<Row, Out>(result: AsyncIterableResult<Row>, map: (row: Row) => Out): AsyncIterableResult<Out>
 ./components/runtime: function raceAgainstAbort<T>(work: Promise<T>, signal: AbortSignal | undefined, phase: RuntimeAbortedPhase): Promise<T>
-./components/runtime: function rowsOnFirstRead<Row, Held>(rows: (held: Held) => AsyncIterableResult<Row> | readonly Row[], holding: { open(): Promise<Held>; close?(held: Held, end: { readonly outcome: 'failed'; readonly error: unknown; } | { readonly outcome: 'stopped' | 'succeeded'; }): Promise<void>; }): AsyncIterableResult<Row>
-./components/runtime: function rowsOnFirstRead<Row>(rows: () => AsyncIterableResult<Row> | readonly Row[], options?: { check(): void; }): AsyncIterableResult<Row>
+./components/runtime: function rowsOnFirstRead<Row, Resource>(getRows: (resource: Resource) => AsyncIterableResult<Row> | readonly Row[], lifecycle: { open(): Promise<Resource>; close?(resource: Resource, end: { readonly outcome: 'failed'; readonly error: unknown; } | { readonly outcome: 'stopped' | 'succeeded'; }): Promise<void>; }): AsyncIterableResult<Row>
+./components/runtime: function rowsOnFirstRead<Row>(getRows: () => AsyncIterableResult<Row> | readonly Row[], options?: { assertCanRead(): void; }): AsyncIterableResult<Row>
 ./components/runtime: function runtimeError(code: string, message: string, details?: Record<string, unknown>): RuntimeErrorEnvelope
 ./components/runtime: function startClientActivity<K extends ClientActivityKind, TContext extends ActivityContext = ActivityContext>(activity: StartActivity<K>, options: ClientActivityOptions<TContext>): Promise<ClientActivityRun<K, TContext>>
 ./components/runtime: function startTransactionActivity<TContext extends ActivityContext>(options: TransactionActivityOptions<TContext>): Promise<TransactionActivityRun<TContext>>
@@ -1811,7 +1811,7 @@
 ./components/runtime: interface QueryPlan, readonly optional property _row?: Row
 ./components/runtime: interface QueryPlan, readonly required property meta: PlanMeta
 ./components/runtime: interface QueryPlan<Row = unknown>
-./components/runtime: interface RowSource, required method [RowSource]<Out>(map: (row: Row) => Out, closingFailed?: (error: unknown) => void): Promise<Out[]>
+./components/runtime: interface RowSource, required method [RowSource]<Out>(map: (row: Row) => Out): Promise<Out[]>
 ./components/runtime: interface RowSource<Row> extends AsyncGenerator<Row, void, unknown>
 ./components/runtime: interface RuntimeCoreOptions, readonly required property ctx: ActivityContextFields
 ./components/runtime: interface RuntimeCoreOptions, readonly required property middleware: ReadonlyArray<TMiddleware>
@@ -1972,7 +1972,7 @@
 ./components: class SchemaTreeNode, readonly required property labelParts: readonly SchemaLabelPart[]
 ./components: class SchemaTreeNode, required method accept<R>(visitor: SchemaTreeVisitor<R>): R
 ./components: class StatementRows, constructor(body: StatementRowsBody<TExec, TMutator, TContext, Row>)
-./components: class StatementRows, required method [RowSource]<Out>(map: (row: Row) => Out, closingFailed?: (error: unknown) => void): Promise<Out[]>
+./components: class StatementRows, required method [RowSource]<Out>(map: (row: Row) => Out): Promise<Out[]>
 ./components: class StatementRows, required method [Symbol.asyncDispose](): Promise<void>
 ./components: class StatementRows, required method [Symbol.asyncIterator](): this
 ./components: class StatementRows, required method next(): Promise<IteratorResult<Row, void>>
@@ -2177,8 +2177,8 @@
 ./components: function resolveEnumCodecId(block: ParsedPslExtensionBlock, ctx: AuthoringEntityContext): undefined | { readonly codecId: string; readonly codecSpan: PslSpan; }
 ./components: function resolveTemplateTagEscapes(raw: string): string
 ./components: function resolveTypeAliasGenerators(input: { readonly path: string; readonly descriptor: AuthoringTypeAliasDescriptor; readonly generatorFunctions: GeneratorFunctionRegistry; readonly length: number | undefined; }): ExecutionMutationDefaultPhases | undefined
-./components: function rowsOnFirstRead<Row, Held>(rows: (held: Held) => AsyncIterableResult<Row> | readonly Row[], holding: { open(): Promise<Held>; close?(held: Held, end: { readonly outcome: 'failed'; readonly error: unknown; } | { readonly outcome: 'stopped' | 'succeeded'; }): Promise<void>; }): AsyncIterableResult<Row>
-./components: function rowsOnFirstRead<Row>(rows: () => AsyncIterableResult<Row> | readonly Row[], options?: { check(): void; }): AsyncIterableResult<Row>
+./components: function rowsOnFirstRead<Row, Resource>(getRows: (resource: Resource) => AsyncIterableResult<Row> | readonly Row[], lifecycle: { open(): Promise<Resource>; close?(resource: Resource, end: { readonly outcome: 'failed'; readonly error: unknown; } | { readonly outcome: 'stopped' | 'succeeded'; }): Promise<void>; }): AsyncIterableResult<Row>
+./components: function rowsOnFirstRead<Row>(getRows: () => AsyncIterableResult<Row> | readonly Row[], options?: { assertCanRead(): void; }): AsyncIterableResult<Row>
 ./components: function runtimeError(code: string, message: string, details?: Record<string, unknown>): RuntimeErrorEnvelope
 ./components: function sameContractSignatureHashes(a: ContractSignatureHashes | null, b: ContractSignatureHashes | null): boolean
 ./components: function schemaCheckWhy(issues: readonly SchemaDiffIssue[]): string
@@ -3203,7 +3203,7 @@
 ./components: interface ResolvedVariantConvertStatement, readonly required property entity: 'model'
 ./components: interface ResolvedVariantConvertStatement, readonly required property kind: 'convert'
 ./components: interface ResolvedVariantConvertStatement, readonly required property model: ModelCoordinate
-./components: interface RowSource, required method [RowSource]<Out>(map: (row: Row) => Out, closingFailed?: (error: unknown) => void): Promise<Out[]>
+./components: interface RowSource, required method [RowSource]<Out>(map: (row: Row) => Out): Promise<Out[]>
 ./components: interface RowSource<Row> extends AsyncGenerator<Row, void, unknown>
 ./components: interface RowsFailingCheck
 ./components: interface RowsFailingCheck, readonly optional property replacedCheck?: string

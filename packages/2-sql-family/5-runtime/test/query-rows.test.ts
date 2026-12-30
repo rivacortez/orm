@@ -14,7 +14,22 @@ import {
 
 const row = (id: number) => ({ done: false, value: { id } });
 const done = { done: true, value: undefined };
-const consumed = { code: 'RUNTIME.ITERATOR_CONSUMED' };
+const consumedError = { code: 'RUNTIME.ITERATOR_CONSUMED' };
+
+/** Every way in which the layer above can ask the rows of a statement for a single row. */
+function spyOnReadsOfOneRow(): { readonly calls: () => number; readonly restore: () => void } {
+  const { prototype } = StatementRows;
+  const skippingQueue = Object.getOwnPropertySymbols(prototype).filter(
+    ({ description }) => description === 'nextSkippingQueue',
+  );
+  const spies = ['next', ...skippingQueue].map((key) => vi.spyOn(prototype, key as 'next'));
+  return {
+    calls: () => spies.reduce((sum, { mock }) => sum + mock.calls.length, 0),
+    restore: () => {
+      for (const spy of spies) spy.mockRestore();
+    },
+  };
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -221,13 +236,15 @@ describe.each(answers.flatMap((answer) => ways.map(([name, way]) => [answer, nam
     });
 
     it('are never asked for one at a time when awaited', async () => {
-      const next = vi.spyOn(StatementRows.prototype, 'next');
+      const reads = spyOnReadsOfOneRow();
       try {
-        const setup = setupWith({ ids: [1, 2] });
-        await way(setup, async (query) => query());
-        expect(next).not.toHaveBeenCalled();
+        await way(setupWith({ ids: [1, 2] }), async (query) => query());
+        expect(reads.calls()).toBe(0);
+
+        await way(setupWith({ ids: [1, 2] }), async (query) => loop(query()));
+        expect(reads.calls()).toBe(3);
       } finally {
-        next.mockRestore();
+        reads.restore();
       }
     });
 
@@ -238,7 +255,7 @@ describe.each(answers.flatMap((answer) => ways.map(([name, way]) => [answer, nam
         const rows = query();
         const first = await rows;
         expect(await rows).toBe(first);
-        await expect(loop(rows)).rejects.toMatchObject(consumed);
+        await expect(loop(rows)).rejects.toMatchObject(consumedError);
       });
 
       expect(setup.trace.filter((event) => event === 'sent')).toHaveLength(1);
@@ -250,8 +267,8 @@ describe.each(answers.flatMap((answer) => ways.map(([name, way]) => [answer, nam
       await way(setup, async (query) => {
         const rows = query();
         await loop(rows);
-        await expect(loop(rows)).rejects.toMatchObject(consumed);
-        await expect(rows.toArray()).rejects.toMatchObject(consumed);
+        await expect(loop(rows)).rejects.toMatchObject(consumedError);
+        await expect(rows.toArray()).rejects.toMatchObject(consumedError);
       });
 
       expect(setup.trace.filter((event) => event === 'sent')).toHaveLength(1);

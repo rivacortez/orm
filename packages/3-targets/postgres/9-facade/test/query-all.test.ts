@@ -192,29 +192,29 @@ describe('four reads at once, one of which fails', () => {
 });
 
 describe('rows that are awaited', () => {
-  const [nextRow] = Object.getOwnPropertySymbols(StatementRows.prototype).filter(
-    ({ description }) => description === 'nextRow',
+  const [nextSkippingQueue] = Object.getOwnPropertySymbols(StatementRows.prototype).filter(
+    ({ description }) => description === 'nextSkippingQueue',
   );
-  const asked = [
+  const nextSpies = [
     vi.spyOn(StatementRows.prototype, 'next'),
-    vi.spyOn(StatementRows.prototype, nextRow as unknown as 'next'),
+    vi.spyOn(StatementRows.prototype, nextSkippingQueue as unknown as 'next'),
   ];
-  const [queued, directly] = asked;
-  const timesAsked = () => asked.reduce((sum, { mock }) => sum + mock.calls.length, 0);
+  const [queued, skippingQueue] = nextSpies;
+  const nextCallCount = () => nextSpies.reduce((sum, { mock }) => sum + mock.calls.length, 0);
   afterEach(() => {
-    for (const spy of asked) spy.mockClear();
+    for (const spy of nextSpies) spy.mockClear();
   });
   afterAll(() => {
-    for (const spy of asked) spy.mockRestore();
+    for (const spy of nextSpies) spy.mockRestore();
   });
 
   it.each(Object.entries(ways))('are never asked for one by one through %s', async (_way, way) => {
     await way(setup().db, async (rows) => await rows);
 
-    expect(timesAsked()).toBe(0);
+    expect(nextCallCount()).toBe(0);
   });
 
-  // Of these, a loop holds the rows of the statement itself, which queue its reads.
+  // Through these ways, a loop reads the `StatementRows` itself, so its reads are queued.
   const outermost = [
     'the client',
     'the runtime',
@@ -222,24 +222,24 @@ describe('rows that are awaited', () => {
     'a transaction on a connection',
     'a prepared statement',
   ];
-  // The ORM takes the rows of these whole, to put the related rows into them.
+  // Through these ways, the ORM reads all rows at once, to put the related rows into them.
   const takenWhole = [
     'an ORM read with a relation',
     'an ORM write that returns its rows with a relation',
   ];
 
-  // When something in between reads them through next(), a loop still gives the right rows, only slower.
-  it.each(Object.entries(ways))('reach a loop on the short way through %s', async (name, way) => {
+  // This guards speed, which no other test here would notice: if a layer between the loop and `StatementRows` called `next()`, the rows would still be right, but slower.
+  it.each(Object.entries(ways))('reach a loop past the queues through %s', async (name, way) => {
     await way(setup().db, async (rows) => {
       for await (const _row of rows);
     });
 
     expect({
       queued: queued?.mock.calls.length !== 0,
-      directly: directly?.mock.calls.length !== 0,
+      skippingQueue: skippingQueue?.mock.calls.length !== 0,
     }).toEqual({
       queued: outermost.includes(name),
-      directly: !outermost.includes(name) && !takenWhole.includes(name),
+      skippingQueue: !outermost.includes(name) && !takenWhole.includes(name),
     });
   });
 });

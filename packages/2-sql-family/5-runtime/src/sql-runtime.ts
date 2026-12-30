@@ -2080,15 +2080,17 @@ function guardedTransactionContext(
   PreparedStatementQueryTarget &
   PreparedStatementExecuteTarget &
   ActivitySourceTarget {
-  function rowsUntilClosed<Row>(open: () => AsyncIterableResult<Row>): AsyncIterableResult<Row> {
+  function rowsWhileTransactionOpen<Row>(
+    getRows: () => AsyncIterableResult<Row>,
+  ): AsyncIterableResult<Row> {
     let opened = false;
     return rowsOnFirstRead(
       () => {
         opened = true;
-        return open();
+        return getRows();
       },
       {
-        check: () => {
+        assertCanRead: () => {
           if (isClosed())
             throw opened ? resultAfterTransactionClosedError() : transactionClosedError();
         },
@@ -2104,7 +2106,7 @@ function guardedTransactionContext(
         plan: (SqlExecutionPlan<unknown> | SqlQueryPlan<unknown>) & { readonly _row?: Row },
         options?: RuntimeExecuteOptions,
       ): AsyncIterableResult<Row> {
-        return rowsUntilClosed(() => target.query<Row>(plan, options));
+        return rowsWhileTransactionOpen(() => target.query<Row>(plan, options));
       },
       async execute(
         plan: SqlExecutionPlan<unknown> | SqlQueryPlan<unknown>,
@@ -2119,7 +2121,7 @@ function guardedTransactionContext(
       params: Params,
       options?: RuntimeExecuteOptions,
     ): AsyncIterableResult<Row> =>
-      rowsUntilClosed(() => runPreparedQuery(target, ps, params, options));
+      rowsWhileTransactionOpen(() => runPreparedQuery(target, ps, params, options));
     const executePrepared = async <Params>(
       ps: PreparedExecution<Params>,
       params: Params,
