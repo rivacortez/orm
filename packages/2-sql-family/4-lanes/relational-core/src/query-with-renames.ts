@@ -23,31 +23,49 @@ export function columnRenamesOf(
   return options !== undefined && hasColumnRenames(options) ? options.columnRenames : undefined;
 }
 
-/** Holds the `query` function that the runtime gave an activity handle. {@link tryQueryWithRenames} compares it with the handle's `query`, to see whether something replaced it. It refers to the function that exists anyway: another object for each handle could keep the memory of the whole call in use for longer. */
-export const originalQuery = Symbol('originalQuery');
+type Query = RuntimeScope['query'];
 
-export interface OriginalQueryTarget {
-  readonly [originalQuery]: RuntimeScope['query'];
+function returnGiven(given: object): object {
+  return given;
 }
 
-/** Whether `target` is a handle that the runtime made and whose `query` nothing wraps. */
-export function hasOriginalQuery(
-  target: RuntimeScope,
-): target is RuntimeScope & OriginalQueryTarget {
-  return originalQuery in target && target[originalQuery] === target.query;
+const Given = blindCast<
+  new (
+    query: Query,
+  ) => object,
+  'a function that returns an object can be a base class, and `this` is then that object'
+>(returnGiven);
+
+/** Adds a private member to a function that exists, because `super()` returns that function. Only this class can add or see the member, so neither a function that wraps the marked one nor a `Proxy` of it has it. */
+class OwnQueryMark extends Given {
+  readonly #mark = true;
+
+  static isOn(query: Query): boolean {
+    return #mark in query;
+  }
+}
+
+/** Marks `query` as a function of the runtime through which nobody else can see the rows. */
+export function markOwnQuery(query: Query): void {
+  new OwnQueryMark(query);
+}
+
+/** Whether {@link markOwnQuery} marked this very function. */
+export function isOwnQuery(query: Query): boolean {
+  return OwnQueryMark.isOn(query);
 }
 
 /**
  * Runs `plan` on `target` and gives its rows, each column under the key that `renames` has for its alias. Columns that `renames` lacks are left out.
  *
- * Gives `undefined`, and sends nothing, when code other than the runtime's own could see the rows: `target` isn't a handle that the runtime made, its `query` was replaced, or a subclass of the runtime sends queries in its own way. Such code expects rows by column, may keep them, and may drop an option that it doesn't know. The caller then has to use `query()` and rename the columns itself.
+ * Gives `undefined`, and sends nothing, when code other than the runtime's own could see the decoded rows: `target` isn't a handle that the runtime made, its `query` was replaced or wrapped, or a subclass of the runtime sends queries in its own way. Such code expects rows by column, may keep them, and may drop an option that it doesn't know. The caller then has to use `query()` and rename the columns itself.
  */
 export function tryQueryWithRenames(
   target: RuntimeScope,
   plan: SqlOrmPlan<unknown>,
   renames: ColumnRenames,
 ): AsyncIterableResult<Record<string, unknown>> | undefined {
-  if (!hasOriginalQuery(target)) return undefined;
+  if (!isOwnQuery(target.query)) return undefined;
   const options: RenamedQueryOptions = { columnRenames: renames };
   return target.query<Record<string, unknown>>(
     blindCast<

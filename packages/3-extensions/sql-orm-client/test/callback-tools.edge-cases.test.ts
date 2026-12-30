@@ -205,64 +205,35 @@ describe('the second argument of a callback', () => {
   });
 });
 
-describe('the tools of callbacks on one model', () => {
-  const context = getTestContext();
-  const inContext = (of: typeof context) => {
-    const options = { namespaceId: 'public' } as const;
-    return {
-      posts: new Collection({ runtime: createMockRuntime(), context: of }, 'Post', options),
-      users: new Collection({ runtime: createMockRuntime(), context: of }, 'User', options),
-    };
-  };
-  const { posts, users } = inContext(context);
-  const toolsOf = (use: (see: (tools: unknown) => void) => unknown) => {
-    let seen: unknown;
-    use((tools) => {
-      seen = tools;
-    });
-    return seen;
-  };
-  const ofWhere = (collection: typeof posts) =>
-    toolsOf((see) =>
-      collection.where((post, tools) => {
-        see(tools);
-        return post.id.eq(1);
-      }),
-    );
-  const inRelation = () =>
-    toolsOf((see) =>
-      posts.where((post) =>
-        post.comments.some((comment, tools) => {
-          see(tools);
-          return comment.id.eq(1);
+describe('what a callback changes in its second argument', () => {
+  const { collection } = createCollectionFor('User');
+
+  it.each<[string, (use: (fns: object) => void) => unknown]>([
+    [
+      'where',
+      (use) =>
+        collection.where((user, { fns }) => {
+          use(fns);
+          return user.id.eq(1);
         }),
-      ),
+    ],
+    [
+      'orderBy',
+      (use) =>
+        collection.orderBy((user, { fns }) => {
+          use(fns);
+          return user.id.asc();
+        }),
+    ],
+  ])('reaches no later callback: %s', (_method, call) => {
+    call((fns) => Object.defineProperty(fns, 'eq', { value: 'changed' }));
+
+    const later = collection.select('id').where((user, { fns }) => fns.eq(user.id, 1));
+
+    expect(usersSql(later.state)).toBe(
+      'SELECT "users"."id" AS "id" FROM "public"."users" WHERE "users"."id" = $1',
     );
-
-  it('are made once for each model and each method', () => {
-    const ofOrderBy = toolsOf((see) =>
-      posts.orderBy((post, tools) => {
-        see(tools);
-        return post.id.asc();
-      }),
-    );
-    const ofUsers = toolsOf((see) =>
-      users.where((user, tools) => {
-        see(tools);
-        return user.id.eq(1);
-      }),
-    );
-
-    expect(ofWhere(posts)).toBe(ofWhere(posts));
-    expect(new Set([ofWhere(posts), ofOrderBy, ofUsers]).size).toBe(3);
-  });
-
-  it('belong to one client', () => {
-    expect(ofWhere(inContext({ ...context }).posts)).not.toBe(ofWhere(posts));
-  });
-
-  it('are made anew inside a relation filter, whose errors name the path to it', () => {
-    expect(inRelation()).not.toBe(inRelation());
+    call((fns) => expect(Reflect.get(fns, 'eq')).toBeTypeOf('function'));
   });
 });
 

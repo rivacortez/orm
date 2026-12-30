@@ -168,23 +168,22 @@ function functionsOf<TContract extends Contract<SqlStorage>>(context: ExecutionC
 
 function createOrmFunctions<TContract extends Contract<SqlStorage>>(
   context: ExecutionContext<TContract>,
-  place: ComparisonPlace,
+  readPlace: () => ComparisonPlace,
 ): OrmFunctions<TContract> {
-  const operations = context.queryOperations;
-  const { fns, booleanCodecId } = functionsOf(context);
-  const raw = orderableRaw(fns.raw, context, place);
   return new Proxy(
     blindCast<OrmFunctions<TContract>, 'the handler answers every function name'>({}),
     {
       get(_target, prop) {
         if (typeof prop !== 'string') return undefined;
-        if (prop === 'raw') return raw;
+        const { fns, booleanCodecId } = functionsOf(context);
+        const place = readPlace();
+        if (prop === 'raw') return orderableRaw(fns.raw, context, place);
         const fn: unknown =
           prop === 'and' || prop === 'or'
             ? logical(prop, fns[prop], booleanCodecId)
             : Reflect.get(fns, prop);
         if (typeof fn !== 'function') return fn;
-        if (operations.byName.has(prop)) {
+        if (context.queryOperations.byName.has(prop)) {
           return (...args: unknown[]) => {
             const result: unknown = Reflect.apply(fn, undefined, args);
             if (isExpression(result)) {
@@ -218,7 +217,7 @@ const withIndexes = sharedGetter('indexes', (indexes: LazyIndexes) => {
 });
 
 /**
- * The second argument of a `where` or `orderBy` callback. `indexes` is read lazily, once.
+ * The second argument of a `where` or `orderBy` callback. Each callback gets one of its own, so what it changes there reaches no other. Most callbacks use nothing of it, so everything in it is worked out when it is read: `readPlace` runs each time a function is read, and `indexes` once.
  */
 export function createCallbackTools<
   TContract extends Contract<SqlStorage>,
@@ -228,14 +227,17 @@ export function createCallbackTools<
 >(
   context: ExecutionContext<TContract>,
   indexes: () => Readonly<Record<string, IndexReference>>,
-  place: ComparisonPlace = {},
+  readPlace: () => ComparisonPlace = () => ({}),
 ): ModelCallbackTools<TContract, ModelName, NsId, VariantValue> {
   return Object.freeze(
     blindCast<
       ModelCallbackTools<TContract, ModelName, NsId, VariantValue>,
       "the storage table states each index's name, columns, type and options at runtime; the declared type is the contract's own statement about the same indexes"
     >(
-      withIndexes({ fns: createOrmFunctions(context, place) }, { read: indexes, value: undefined }),
+      withIndexes(
+        { fns: createOrmFunctions(context, readPlace) },
+        { read: indexes, value: undefined },
+      ),
     ),
   );
 }

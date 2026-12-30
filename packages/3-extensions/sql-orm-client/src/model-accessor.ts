@@ -120,7 +120,7 @@ export function createModelAccessor<
 /**
  * The second argument of a `where` or `orderBy` callback on a collection of the model: the SQL query builder's functions, and the indexes of the model's table and, given a variant with its own table, of that table.
  */
-export function modelCallbackToolsOf<
+export function createModelCallbackTools<
   TContract extends Contract<SqlStorage>,
   ModelName extends string,
   NsId extends string,
@@ -133,70 +133,18 @@ export function modelCallbackToolsOf<
   variantValue: VariantValue,
   place: CallPlace = {},
 ): ModelCallbackTools<TContract, ModelName, NsId, VariantValue> {
+  const nameOfAddressed = () =>
+    addressedModel(context.contract, namespaceId, modelName, variantValue)[1];
   const ownTable = variantValue === undefined ? undefined : variants.get(variantValue);
-  const tables = ownTable === undefined ? [root] : [root, ownTable];
-  const key = sharedToolsKey([namespaceId, modelName, variantValue], tables, place);
-  const make = () =>
-    createModelCallbackTools<TContract, ModelName, NsId, VariantValue>(
-      context,
-      [namespaceId, modelName, variantValue],
-      root,
-      ownTable,
-      place,
-    );
-  if (key === undefined) return make();
-  let byKey = sharedTools.get(context);
-  if (byKey === undefined) {
-    byKey = new Map();
-    sharedTools.set(context, byKey);
-  }
-  let tools = byKey.get(key);
-  if (tools === undefined) {
-    tools = make();
-    byKey.set(key, tools);
-  }
-  return blindCast<
-    ModelCallbackTools<TContract, ModelName, NsId, VariantValue>,
-    'the key names the model and variant the tools were made for'
-  >(tools);
-}
-
-/** The tools of each client's models, by {@link sharedToolsKey}. Without this, a query would make them again for each of its callbacks. They can be shared because they are frozen. */
-const sharedTools = new WeakMap<ExecutionContext, Map<string, unknown>>();
-
-/** The key for a callback's tools, or `undefined` when they must not be shared. That is so inside a relation filter, where they depend on the path of relations, and for a table whose alias isn't its own name, because they refer to that alias. */
-function sharedToolsKey(
-  model: readonly (string | undefined)[],
-  tables: readonly AliasedTable[],
-  { method, oneRow, nestedWrite, relation, relationPath }: CallPlace,
-): string | undefined {
-  if (relation !== undefined || relationPath !== undefined) return undefined;
-  if (tables.some(({ alias, storage }) => alias !== storage.tableName)) return undefined;
-  return JSON.stringify([...model, method, oneRow, nestedWrite]);
-}
-
-function createModelCallbackTools<
-  TContract extends Contract<SqlStorage>,
-  ModelName extends string,
-  NsId extends string,
-  VariantValue extends string | undefined,
->(
-  context: ExecutionContext<TContract>,
-  [namespaceId, modelName, variantValue]: readonly [NsId, ModelName, VariantValue],
-  root: AliasedTable,
-  ownTable: AliasedTable | undefined,
-  place: CallPlace,
-): ModelCallbackTools<TContract, ModelName, NsId, VariantValue> {
-  const [, addressed] = addressedModel(context.contract, namespaceId, modelName, variantValue);
   return createCallbackTools<TContract, ModelName, NsId, VariantValue>(
     context,
     () => {
       const indexes = indexReferencesOf(context, modelName, root);
       return ownTable === undefined
         ? indexes
-        : withOwnIndexes(indexes, indexReferencesOf(context, addressed, ownTable));
+        : withOwnIndexes(indexes, indexReferencesOf(context, nameOfAddressed(), ownTable));
     },
-    { ...place, model: addressed },
+    () => ({ ...place, model: nameOfAddressed() }),
   );
 }
 
@@ -777,7 +725,7 @@ function toRelationWhereExpr<TContract extends Contract<SqlStorage>>(
   if (typeof predicate === 'function') {
     const condition = predicate(
       accessor,
-      modelCallbackToolsOf(context, toNamespace, to, { root, variants }, toVariantValue, place),
+      createModelCallbackTools(context, toNamespace, to, { root, variants }, toVariantValue, place),
     );
     assertReturnedCondition(condition, { ...place, model: relatedModelName });
     return conditionExpr(condition);

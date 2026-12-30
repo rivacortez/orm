@@ -49,9 +49,8 @@ import {
 import type { CodecTypesBase } from '@internal/sql-relational-core/expression';
 import {
   columnRenamesOf,
-  hasOriginalQuery,
-  type OriginalQueryTarget,
-  originalQuery,
+  isOwnQuery,
+  markOwnQuery,
   type PreparedExecuteRequest,
   sharedGetter,
 } from '@internal/sql-relational-core/family-wiring';
@@ -300,13 +299,6 @@ export interface ActivityRoute {
   ) => Promise<R>;
   /** Whether an open activity on the route is runtime work that `close()` waits for. */
   readonly runtimeWork: boolean;
-}
-
-/** Marks a route that this file made, and holds its original `query`. When the member is missing, or isn't the `query` of the route, somebody else wrote or changed the route. Column renames must not be sent through such a route, because its author may drop options that they don't know, or read and keep rows by column. */
-const originalRouteQuery = Symbol('originalRouteQuery');
-
-interface RouteWithOriginalQuery extends ActivityRoute {
-  readonly [originalRouteQuery]: ActivityRoute['query'];
 }
 
 function isExecutionPlan(plan: SqlExecutionPlan | SqlQueryPlan): plan is SqlExecutionPlan {
@@ -722,11 +714,10 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
   /** Taken when the module loads, because a tracing tool may replace the method on the class. */
   static readonly #builtInQuery = SqlRuntimeBase.prototype.ea_queryAgainstQueryable;
 
-  /** Whether nobody replaced the `query` of `route`, nor the method with which this runtime sends a query. */
-  #onlyOwnCodeSeesRows(route: ActivityRoute & Partial<RouteWithOriginalQuery>): boolean {
+  /** Whether nobody but this file sees the decoded rows of `route`: it made the `query` of the route, and nobody replaced the method with which this runtime sends a query. Others may drop options that they don't know, such as column renames, or keep rows by column. */
+  #onlyOwnCodeSeesRows(route: ActivityRoute): boolean {
     return (
-      route[originalRouteQuery] === route.query &&
-      this.ea_queryAgainstQueryable === SqlRuntimeBase.#builtInQuery
+      isOwnQuery(route.query) && this.ea_queryAgainstQueryable === SqlRuntimeBase.#builtInQuery
     );
   }
 
@@ -736,15 +727,15 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
     scope: ActivityRoute['scope'],
     parent: () => ActivityParent | undefined,
     options: Pick<ActivityRoute, 'transaction' | 'runtimeWork'>,
-  ): RouteWithOriginalQuery {
+  ): ActivityRoute {
     const query = <Row>(plan: SqlOrmPlan<Row>, executeOptions: ActivityExecuteOptions) =>
       this.ea_queryAgainstQueryable<Row>(plan, queryable, { ...executeOptions, scope });
+    markOwnQuery(query);
     return {
       scope,
       parent,
       ...options,
       query,
-      [originalRouteQuery]: query,
       execute: (plan, executeOptions) =>
         this.ea_executeStatisticsAgainstQueryable(plan, queryable, { ...executeOptions, scope }),
       preparedQuery: <Params, Row>(
@@ -929,16 +920,11 @@ export abstract class SqlRuntimeBase<TContract extends Contract<SqlStorage> = Co
     };
     // Assigned and not written in the literal: V8 defines a member with a computed key at run time, which cost more than the rest of the handle.
     const handle = blindCast<
-      Writable<
-        ActivityHandle<K> &
-          Partial<OriginalQueryTarget> &
-          PreparedStatementQueryTarget &
-          PreparedStatementExecuteTarget
-      >,
+      Writable<ActivityHandle<K> & PreparedStatementQueryTarget & PreparedStatementExecuteTarget>,
       'the members it lacks are assigned next'
     >(members);
     handle[activitySource] = { startActivity, planContentHash };
-    if (this.#onlyOwnCodeSeesRows(route)) handle[originalQuery] = members.query;
+    if (this.#onlyOwnCodeSeesRows(route)) markOwnQuery(members.query);
     handle[preparedStatementQuery] = queryPrepared;
     handle[preparedStatementExecute] = executePrepared;
     return handle;
@@ -2163,10 +2149,7 @@ function guardedTransactionContext(
 
   function guardedHandle<K extends ClientActivityKind>(
     handle: ActivityHandle<K>,
-  ): ActivityHandle<K> &
-    Partial<OriginalQueryTarget> &
-    PreparedStatementQueryTarget &
-    PreparedStatementExecuteTarget {
+  ): ActivityHandle<K> & PreparedStatementQueryTarget & PreparedStatementExecuteTarget {
     const source = guardedSource(handle);
     const queryable = guardedQueryable(handle);
     const members: Omit<ActivityHandle<K>, typeof activitySource> = {
@@ -2184,16 +2167,11 @@ function guardedTransactionContext(
       end: (end) => handle.end(end),
     };
     const guarded = blindCast<
-      Writable<
-        ActivityHandle<K> &
-          Partial<OriginalQueryTarget> &
-          PreparedStatementQueryTarget &
-          PreparedStatementExecuteTarget
-      >,
+      Writable<ActivityHandle<K> & PreparedStatementQueryTarget & PreparedStatementExecuteTarget>,
       'the members it lacks are assigned next'
     >(members);
     guarded[activitySource] = source;
-    if (hasOriginalQuery(handle)) guarded[originalQuery] = queryable.query;
+    if (isOwnQuery(handle.query)) markOwnQuery(queryable.query);
     guarded[preparedStatementQuery] = queryable[preparedStatementQuery];
     guarded[preparedStatementExecute] = queryable[preparedStatementExecute];
     return guarded;

@@ -24,9 +24,8 @@ export { createIndexReferences } from '../index-reference';
 export {
   type ColumnRenames,
   columnRenamesOf,
-  hasOriginalQuery,
-  type OriginalQueryTarget,
-  originalQuery,
+  isOwnQuery,
+  markOwnQuery,
   tryQueryWithRenames,
 } from '../query-with-renames';
 export { sharedGetter } from '../shared-getter';
