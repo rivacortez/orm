@@ -18,8 +18,8 @@ import {
 } from '@internal/sql-relational-core/ast';
 import { isExpression } from '@internal/sql-relational-core/expression';
 import {
-  cacheableColumns,
   codecRefForStorageColumn,
+  withColumnsCache,
 } from '@internal/sql-relational-core/family-wiring';
 import { ifDefined } from '@internal/utils/defined';
 import { InvariantError } from '@internal/utils/invariant-error';
@@ -68,7 +68,7 @@ export function returningProjection(
     contract,
     ['allReturnedColumns', namespaceId, modelName, tableName, target.alias],
     () =>
-      cacheableColumns(
+      withColumnsCache(
         projectTableColumns(
           contract,
           target,

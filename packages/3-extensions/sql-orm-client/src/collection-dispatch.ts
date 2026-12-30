@@ -769,13 +769,13 @@ function setWhenReady(
   return undefined;
 }
 
-type IncludeValue = Record<string, unknown>[] | Record<string, unknown> | null;
+type RowIncludeValue = Record<string, unknown>[] | Record<string, unknown> | null;
 
 /** Decodes the rows of an include into what the caller gets: an array, or for a to-one relation one row or `null`. Returns a promise only when a value has to wait. */
 function consumeRowInclude(
   rawChildren: readonly Record<string, unknown>[],
   { mapRow, bindingFor, nested, toOne }: IncludeDecodePlan,
-): IncludeValue | Promise<IncludeValue> {
+): RowIncludeValue | Promise<RowIncludeValue> {
   const children: Record<string, unknown>[] = [];
   const add = (decoded: Record<string, unknown>): PromiseLike<void> | undefined => {
     const child = mapRow(decoded);

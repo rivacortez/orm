@@ -1631,38 +1631,41 @@ export class ProjectionItem extends AstNode {
 }
 
 /**
- * The property of a list of {@link cacheableColumns} that caches the SQL text made from it: a `Map` from a purpose, such as `postgres select`, to the text.
+ * The property of a list made by {@link withColumnsCache} that caches the SQL text made from it: a `Map` from a purpose, such as `postgres select`, to the text.
  *
  * An adapter is another published package, possibly at another patch version, and finds this property through `Symbol.for`, see `cachedColumnsSql` in the PostgreSQL adapter. So within a major version, neither the name of the symbol nor the meaning of a purpose can change; for another meaning, add another purpose. An adapter that finds no `Map` writes the text itself.
  */
 const columnsSqlCache = Symbol.for('@prisma/columns-sql-cache');
 
 /**
- * A frozen list of plain columns for many queries, such as all columns of a model. What is made from it, such as its SQL text, is made once and kept with it. Use it only for lists that follow from the contract, whose number is limited: their owners keep them, so one for each selection of an application would let the memory grow without a limit.
+ * A frozen copy of `columns` for many queries, which keeps what is made from it, such as its SQL text. Every column has to be a plain column of a table.
+ *
+ * Use it only for lists that the contract decides, such as all columns of a model. The callers keep these lists for as long as the contract lives. An application can make any number of different `select()` lists, so keeping those would let the memory grow without a limit.
  */
-export function cacheableColumns(
+export function withColumnsCache(
   columns: readonly ProjectionItem[],
 ): ReadonlyArray<ProjectionItem> {
   const other = columns.find(({ expr }) => expr.kind !== 'column-ref');
   if (other !== undefined) {
     throw new InvariantError(
-      `The column list of several queries can only have columns of a table, and "${other.alias}" is a ${other.expr.kind}. This is a bug in Prisma ORM, please report it.`,
+      `Prisma ORM tried to use one list of columns for several queries, but "${other.alias}" in it is not a plain column of a table (its kind is "${other.expr.kind}"). This is a bug in Prisma ORM, please report it.`,
     );
   }
-  const cacheable = [...columns];
-  Object.defineProperty(cacheable, columnsSqlCache, { value: new Map<string, string>() });
-  return Object.freeze(cacheable);
+  const list = [...columns];
+  Object.defineProperty(list, columnsSqlCache, { value: new Map<string, string>() });
+  return Object.freeze(list);
 }
 
-export function isCacheableColumns(columns: ReadonlyArray<ProjectionItem>): boolean {
+/** Whether `columns` was made by {@link withColumnsCache}. A copy of such a list wasn't. */
+export function hasColumnsCache(columns: ReadonlyArray<ProjectionItem>): boolean {
   return columnsSqlCache in columns;
 }
 
-/** The items to search for parameters. A list of {@link cacheableColumns} has none. */
+/** The items to search for parameters. A list made by {@link withColumnsCache} has none. */
 function itemsThatMayHoldParams(
   columns: ReadonlyArray<ProjectionItem> | undefined,
 ): ReadonlyArray<ProjectionItem> {
-  return columns === undefined || isCacheableColumns(columns) ? [] : columns;
+  return columns === undefined || hasColumnsCache(columns) ? [] : columns;
 }
 
 export type LimitOffsetValue = number | AnyExpression;

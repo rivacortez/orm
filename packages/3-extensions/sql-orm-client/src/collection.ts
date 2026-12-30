@@ -3186,7 +3186,7 @@ export class CollectionBase<
     // The constructor of a custom class may read `new.target`, so only a plain collection is given another one.
     const newTarget =
       this.constructor === CollectionBase
-        ? aggregateReducers.knownNewTarget(Object.getPrototypeOf(this))
+        ? aggregateReducers.findNewTargetFor(Object.getPrototypeOf(this))
         : undefined;
     return blindCast<
       Collection<TContract, ModelName, NextRow, NextState>,

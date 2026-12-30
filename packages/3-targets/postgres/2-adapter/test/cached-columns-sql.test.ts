@@ -5,7 +5,7 @@ import {
   SelectAst,
   TableSource,
 } from '@internal/sql-relational-core/ast';
-import { cacheableColumns } from '@internal/sql-relational-core/family-wiring';
+import { withColumnsCache } from '@internal/sql-relational-core/family-wiring';
 import { applicationDomainOf } from '@repo/test-utils';
 import { describe, expect, it } from 'vitest';
 import { TestSqlContractSerializer as SqlContractSerializer } from '../../../../2-sql-family/9-family/test/test-sql-contract-serializer';
@@ -46,7 +46,7 @@ const madeFrom = (columns: object) =>
 
 describe('the text of columns that queries share', () => {
   it('is the same as that of any other list, in a read and in what a write returns', () => {
-    const shared = cacheableColumns(items);
+    const shared = withColumnsCache(items);
 
     for (const statement of [statements.read, statements.write, statements.read]) {
       expect(textOf(statement(shared))).toBe(textOf(statement(items)));
@@ -55,7 +55,7 @@ describe('the text of columns that queries share', () => {
   });
 
   it('is made once for reads and once for writes, and kept with the list', () => {
-    const shared = cacheableColumns(items);
+    const shared = withColumnsCache(items);
     textOf(statements.read(shared));
     textOf(statements.write(shared));
     const made = madeFrom(shared);

@@ -8,7 +8,7 @@ import {
   type SqlDriver,
   TableSource,
 } from '@internal/sql-relational-core/ast';
-import { cacheableColumns } from '@internal/sql-relational-core/family-wiring';
+import { withColumnsCache } from '@internal/sql-relational-core/family-wiring';
 import { planFromAst } from '@internal/sql-relational-core/plan';
 import { describe, expect, it, vi } from 'vitest';
 import { RowDecoderFactory, sqlNativeArrayListDecoder } from '../src/codecs/decoding';
@@ -72,7 +72,7 @@ describe('the decoder of a list of columns that queries share', () => {
   );
 
   it('looks up the codecs once for all queries', () => {
-    const { decoderFor, lookedUp } = codecThatSeesContexts(cacheableColumns(withCodec));
+    const { decoderFor, lookedUp } = codecThatSeesContexts(withColumnsCache(withCodec));
 
     decoderFor(answer, names);
     expect(decoderFor([...answer], names)([1, 'a@example.com'])).toEqual({
@@ -95,7 +95,7 @@ describe('the decoder of a list of columns that queries share', () => {
         return Reflect.getOwnPropertyDescriptor(target, key);
       },
     });
-    const decoderFor = decoders(cacheableColumns(columns));
+    const decoderFor = decoders(withColumnsCache(columns));
     decoderFor(answer, counted);
     const first = looks;
 
@@ -105,7 +105,7 @@ describe('the decoder of a list of columns that queries share', () => {
   });
 
   it('gives a codec one context per column in each call, and never that of another call', () => {
-    const { decoderFor, seen } = codecThatSeesContexts(cacheableColumns(withCodec));
+    const { decoderFor, seen } = codecThatSeesContexts(withColumnsCache(withCodec));
     const { signal } = new AbortController();
     const [first, second, aborting] = [
       decoderFor(answer, names),
@@ -123,7 +123,7 @@ describe('the decoder of a list of columns that queries share', () => {
   });
 
   it('is made again when the server answers with other columns', () => {
-    const decoderFor = decoders(cacheableColumns(columns));
+    const decoderFor = decoders(withColumnsCache(columns));
 
     expect(decoderFor(answer)([1, 'a'])).toEqual({ id: 1, email: 'a' });
     expect(decoderFor(['email', 'id'])(['a', 1])).toEqual({ id: 1, email: 'a' });
@@ -132,14 +132,14 @@ describe('the decoder of a list of columns that queries share', () => {
   });
 
   it('is made again for other names', () => {
-    const decoderFor = decoders(cacheableColumns(columns));
+    const decoderFor = decoders(withColumnsCache(columns));
 
     expect(decoderFor(answer, names)([1, 'a'])).toEqual({ key: 1, mail: 'a' });
     expect(decoderFor(answer)([1, 'a'])).toEqual({ id: 1, email: 'a' });
   });
 
   it('does not take over that an earlier call was aborted', () => {
-    const decoderFor = decoders(cacheableColumns(columns));
+    const decoderFor = decoders(withColumnsCache(columns));
     const abortable = decoderFor(answer, names, AbortSignal.abort());
 
     expect(() => abortable([1, 'a'])).toThrow('aborted');
@@ -158,7 +158,7 @@ it('the codecs of any other list are looked up for each query', () => {
 });
 
 it.each([
-  ['once for reads of columns that queries share', cacheableColumns, 2],
+  ['once for reads of columns that queries share', withColumnsCache, 2],
   ['for each read of any other columns', (items: readonly ProjectionItem[]) => items, 4],
 ] as const)('the runtime looks up the codecs %s', async (_name, listOf, lookups) => {
   const stub = createStubAdapter();

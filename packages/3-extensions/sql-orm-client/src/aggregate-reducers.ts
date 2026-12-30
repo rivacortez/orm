@@ -43,7 +43,7 @@ export class AggregateReducers {
   }
 
   /** What `Reflect.construct` takes as `new.target`, so that an object has `prototype` from the start and needs no `Object.setPrototypeOf`. `undefined` for a prototype that {@link prototypeFor} didn't make. */
-  knownNewTarget(prototype: object): NewTarget | undefined {
+  findNewTargetFor(prototype: object): NewTarget | undefined {
     return this.#newTargets.get(prototype);
   }
 

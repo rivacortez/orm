@@ -24,8 +24,8 @@ import {
   WindowFuncExpr,
 } from '@internal/sql-relational-core/ast';
 import {
-  cacheableColumns,
   codecRefForStorageColumn,
+  withColumnsCache,
 } from '@internal/sql-relational-core/family-wiring';
 import type { SqlQueryPlan } from '@internal/sql-relational-core/plan';
 import type { SqlAggregateDescriptorRegistry } from '@internal/sql-relational-core/query-lane-context';
@@ -127,7 +127,7 @@ function defaultProjection(
   return cachedFor(
     contract,
     ['defaultProjection', ...model, namespaceId, tableName, table.alias],
-    () => cacheableColumns(buildProjection(contract, model, table, undefined)),
+    () => withColumnsCache(buildProjection(contract, model, table, undefined)),
   );
 }
 
