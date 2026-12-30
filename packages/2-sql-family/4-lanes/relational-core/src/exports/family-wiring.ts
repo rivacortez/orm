@@ -22,11 +22,11 @@ export { createRawSql } from '../expression';
 export { ExpressionImpl } from '../expression-impl';
 export { createIndexReferences } from '../index-reference';
 export {
-  type ColumnNames,
-  columnNamesOf,
-  hasOwnQuery,
-  type OwnQueryTarget,
-  ownQuery,
-  queryNamed,
-} from '../query-named';
+  type ColumnRenames,
+  columnRenamesOf,
+  hasOriginalQuery,
+  type OriginalQueryTarget,
+  originalQuery,
+  tryQueryWithRenames,
+} from '../query-with-renames';
 export { sharedGetter } from '../shared-getter';

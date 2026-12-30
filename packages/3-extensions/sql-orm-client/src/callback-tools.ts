@@ -136,7 +136,7 @@ function logical<CT extends CodecTypes>(
   };
 }
 
-function makeFunctions<TContract extends Contract<SqlStorage>>(
+function createContextFunctions<TContract extends Contract<SqlStorage>>(
   context: ExecutionContext<TContract>,
 ) {
   const booleanCodecId = booleanCodecIdOf(context);
@@ -153,15 +153,15 @@ function makeFunctions<TContract extends Contract<SqlStorage>>(
 
 const functionsByContext = new WeakMap<ExecutionContext, unknown>();
 
-/** The functions without what belongs to one callback. They depend on the context alone, and making the built-in ones costs more than the rest of a callback's tools. */
+/** The query functions of a context. They are kept, because they depend on the context alone, and making them costs more than the rest of a callback's tools. `createOrmFunctions` adds what differs for each callback, such as `raw`. */
 function functionsOf<TContract extends Contract<SqlStorage>>(context: ExecutionContext<TContract>) {
   let functions = functionsByContext.get(context);
   if (functions === undefined) {
-    functions = makeFunctions(context);
+    functions = createContextFunctions(context);
     functionsByContext.set(context, functions);
   }
   return blindCast<
-    ReturnType<typeof makeFunctions<TContract>>,
+    ReturnType<typeof createContextFunctions<TContract>>,
     'the functions are kept under the context they were made for'
   >(functions);
 }

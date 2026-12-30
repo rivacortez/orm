@@ -79,7 +79,7 @@ function startOrmCall<Result>(
 }
 
 /** Ends a call whose work failed. The runtime has ended the activity `failed` even when `end` rejects, so the caller gets the error that failed the call; the error from `end`, such as one an `activityEnded` hook threw, becomes its `cause` when it has none. */
-async function endFailed(handle: ActivityHandle<'orm-call'>, failure: unknown): Promise<void> {
+async function tryEndAsFailed(handle: ActivityHandle<'orm-call'>, failure: unknown): Promise<void> {
   try {
     await handle.end({ outcome: 'failed' });
   } catch (endError) {
@@ -101,7 +101,7 @@ async function interceptedResult<Result>(
       `A middleware answered ${call.method}() with a value that is not a result of ${call.method}()`,
       { meta: { method: call.method } },
     );
-    await endFailed(handle, invalid);
+    await tryEndAsFailed(handle, invalid);
     throw invalid;
   }
   await handle.end({ outcome: 'succeeded' });
@@ -136,7 +136,7 @@ export async function runOrmCall<Result>(
   try {
     result = await run(handle);
   } catch (error) {
-    await endFailed(handle, error);
+    await tryEndAsFailed(handle, error);
     throw error;
   }
   await handle.end({ outcome: 'succeeded', result });
@@ -149,6 +149,11 @@ interface RunningCall<Row> {
   readonly collected: Row[] | undefined;
 }
 
+/** A call that a middleware answered. It has ended already. */
+interface InterceptedCall<Row> {
+  readonly interceptedRows: readonly Row[];
+}
+
 /** The call starts on the first read and ends when the caller reads to the end, stops early or the reading fails. Its result holds the rows only when it carries annotations, so an unannotated stream does not hold its rows. */
 export function streamOrmCall<Row>(
   queryable: RuntimeScope,
@@ -156,6 +161,7 @@ export function streamOrmCall<Row>(
   run: (queryable: CollectionQueryable) => AsyncIterableResult<Row>,
 ): AsyncIterableResult<Row> {
   const source = activitySourceOf(queryable, call.method);
+  const annotated = call.annotations !== undefined && call.annotations.size > 0;
   const rowsOf = ({ handle, collected }: RunningCall<Row>) => {
     const rows = run(handle);
     if (collected === undefined) return rows;
@@ -165,38 +171,30 @@ export function streamOrmCall<Row>(
     });
   };
   return rowsOnFirstRead(
-    (started: RunningCall<Row> | readonly Row[]) =>
-      isIntercepted(started) ? started : rowsOf(started),
+    (started: RunningCall<Row> | InterceptedCall<Row>) =>
+      'interceptedRows' in started ? started.interceptedRows : rowsOf(started),
     {
-      open: () => openOrmCall(source, call),
+      open: async (): Promise<RunningCall<Row> | InterceptedCall<Row>> => {
+        const handle = await startOrmCall(source, call);
+        if (handle.intercepted === undefined) {
+          return { handle, collected: annotated ? [] : undefined };
+        }
+        return { interceptedRows: await interceptedResult(handle, call, handle.intercepted) };
+      },
       close: async (started, end) => {
-        if (!isIntercepted(started)) await closeOrmCall(started, end);
+        if ('handle' in started) await endOrmCall(started, end);
       },
     },
   );
 }
 
-function isIntercepted<Row>(started: RunningCall<Row> | readonly Row[]): started is readonly Row[] {
-  return Array.isArray(started);
-}
-
-async function openOrmCall<Row>(
-  source: ActivitySource,
-  call: OrmCall<Row[]>,
-): Promise<RunningCall<Row> | readonly Row[]> {
-  const handle = await startOrmCall(source, call);
-  if (handle.intercepted !== undefined) return interceptedResult(handle, call, handle.intercepted);
-  const annotated = call.annotations !== undefined && call.annotations.size > 0;
-  return { handle, collected: annotated ? [] : undefined };
-}
-
-async function closeOrmCall<Row>(
+async function endOrmCall<Row>(
   { handle, collected }: RunningCall<Row>,
   end:
     | { readonly outcome: 'succeeded' | 'stopped' }
     | { readonly outcome: 'failed'; readonly error: unknown },
 ): Promise<void> {
-  if (end.outcome === 'failed') return endFailed(handle, end.error);
+  if (end.outcome === 'failed') return tryEndAsFailed(handle, end.error);
   if (end.outcome === 'succeeded' && collected !== undefined) {
     return handle.end({ outcome: 'succeeded', result: collected });
   }

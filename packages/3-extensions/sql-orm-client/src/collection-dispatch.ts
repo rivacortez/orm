@@ -24,7 +24,7 @@ import {
 } from '@internal/framework-components/runtime';
 import type { SqlStorage, StorageColumn } from '@internal/sql-contract/types';
 import type { Codec, SqlCodecCallContext } from '@internal/sql-relational-core/ast';
-import { queryNamed, readsDirectly } from '@internal/sql-relational-core/family-wiring';
+import { readsDirectly, tryQueryWithRenames } from '@internal/sql-relational-core/family-wiring';
 import type { Preparable } from '@internal/sql-relational-core/plan';
 import type { RuntimeScope } from '@internal/sql-relational-core/types';
 import { blindCast } from '@internal/utils/casts';
@@ -42,10 +42,10 @@ import {
   resolvePolymorphismInfo,
 } from './collection-contract';
 import {
+  allRowsOnFirstRead,
   createPolymorphicRowMapper,
   createStorageRowMapper,
   type RowEnvelope,
-  rowsReadBy,
   stripHiddenMappedFields,
 } from './collection-runtime';
 import {
@@ -105,7 +105,7 @@ export function consumeCollectionRows<Row>(
   if (state.includes.length > 0) {
     return consumeIncludeRows<Row>(context, state, namespaceId, modelName, rows);
   }
-  const mapRow = rowMapperOf(contract, state, namespaceId, modelName);
+  const mapRow = createModelRowMapper(contract, state, namespaceId, modelName);
   return mapRows(rows, (row) =>
     blindCast<
       Row,
@@ -114,7 +114,8 @@ export function consumeCollectionRows<Row>(
   );
 }
 
-function rowMapperOf(
+/** Unlike the mapper of `createStorageRowMapper`, this one also maps the fields of the model's variants. */
+function createModelRowMapper(
   contract: Contract<SqlStorage>,
   state: CollectionState,
   namespaceId: string,
@@ -294,7 +295,9 @@ function createPreparedMapper(
   modelName: string,
   state: CollectionState,
 ): StorageRowMapper {
-  const resolved = deferResolution(() => rowMapperOf(contract, state, namespaceId, modelName));
+  const resolved = deferResolution(() =>
+    createModelRowMapper(contract, state, namespaceId, modelName),
+  );
   return (row) => resolved()(row);
 }
 
@@ -309,7 +312,8 @@ function createPreparedRowsConsumer<Row>(
   if (includes.length === 0) {
     return (rows) => mapRows(rows, (row) => castRow(mapRow(row)));
   }
-  return (rows) => rowsReadBy(() => preparedRowsWithIncludes(rows, mapRow, includes, castRow));
+  return (rows) =>
+    allRowsOnFirstRead(() => preparedRowsWithIncludes(rows, mapRow, includes, castRow));
 }
 
 async function preparedRowsWithIncludes<Row>(
@@ -533,18 +537,18 @@ export function describeCollectionQuery<Row>(
     const query = describeExecutionRows<Row>(options);
     const { contract } = context;
     // The rows of a polymorphic model have fields that depend on the row.
-    const names =
+    const renames =
       resolvePolymorphismInfo(contract, namespaceId, modelName) === undefined
         ? getModelColumnFields(contract, namespaceId, modelName)
         : undefined;
     const rows = (scope: RuntimeScope): AsyncIterableResult<Row> => {
-      const named = names && queryNamed(scope, query.plan, names);
-      return named === undefined
+      const renamed = renames && tryQueryWithRenames(scope, query.plan, renames);
+      return renamed === undefined
         ? runQuery(scope, query)
         : blindCast<
             AsyncIterableResult<Row>,
             'collection row generic is supplied by the caller and matched to the selected model shape'
-          >(named);
+          >(renamed);
     };
     return { hashInput: planHashInput(() => query.plan), rows };
   }
@@ -583,7 +587,9 @@ function consumeIncludeRows<Row>(
   modelName: string,
   rows: AsyncIterableResult<Record<string, unknown>>,
 ): AsyncIterableResult<Row> {
-  return rowsReadBy(() => rowsWithIncludes<Row>(context, state, namespaceId, modelName, rows));
+  return allRowsOnFirstRead(() =>
+    rowsWithIncludes<Row>(context, state, namespaceId, modelName, rows),
+  );
 }
 
 async function rowsWithIncludes<Row>(
@@ -599,10 +605,10 @@ async function rowsWithIncludes<Row>(
     return [];
   }
 
-  const mapRow = rowMapperOf(contract, state, namespaceId, modelName);
+  const mapRow = createModelRowMapper(contract, state, namespaceId, modelName);
   const parentRows: RowEnvelope[] = parentRowsRaw.map((raw) => ({ raw, mapped: mapRow(raw) }));
 
-  const readers: IncludeReaders = new WeakMap();
+  const decoders: IncludeDecoders = new WeakMap();
   for (const parent of parentRows) {
     for (const include of state.includes) {
       const value = decodeIncludePayload(
@@ -610,7 +616,7 @@ async function rowsWithIncludes<Row>(
         context,
         include,
         parent.raw[include.alias],
-        readers,
+        decoders,
       );
       parent.mapped[include.relationName] = isThenable(value) ? await value : value;
     }
@@ -670,45 +676,45 @@ function decodeIncludePayload(
   context: CodecExecutionContext,
   include: IncludeExpr,
   raw: unknown,
-  readers: IncludeReaders,
+  decoders: IncludeDecoders,
 ): unknown {
   if (include.scalar) {
     return decodeScalarIncludePayload(contract, context, include, include.scalar, raw);
   }
   if (include.combine) {
-    return decodeCombineIncludePayload(contract, context, include, include.combine, raw, readers);
+    return decodeCombineIncludePayload(contract, context, include, include.combine, raw, decoders);
   }
   const rawChildren = parseIncludedRows(include, raw);
-  let reader = readers.get(include);
-  if (!reader) {
-    reader = createIncludeReader(contract, context, include, readers);
-    readers.set(include, reader);
+  let decoder = decoders.get(include);
+  if (!decoder) {
+    decoder = createIncludeDecoder(contract, context, include, decoders);
+    decoders.set(include, decoder);
   }
-  return consumeRowInclude(rawChildren, reader);
+  return consumeRowInclude(rawChildren, decoder);
 }
 
-function createIncludeReader(
+function createIncludeDecoder(
   contract: Contract<SqlStorage>,
   context: CodecExecutionContext,
   include: IncludeExpr,
-  readers: IncludeReaders,
-): IncludeReader {
+  decoders: IncludeDecoders,
+): IncludeDecoder {
   const { nested, relatedNamespaceId, relatedModelName } = include;
-  const columns = new Map<string, IncludedColumnBinding | null>();
+  const columnBindings = new Map<string, IncludedColumnBinding | null>();
   return {
-    mapRow: rowMapperOf(contract, nested, relatedNamespaceId, relatedModelName),
+    mapRow: createModelRowMapper(contract, nested, relatedNamespaceId, relatedModelName),
     bindingFor: (key) => {
-      let binding = columns.get(key);
+      let binding = columnBindings.get(key);
       if (binding === undefined) {
         binding = resolveIncludedColumnBinding(contract, context, include, key);
-        columns.set(key, binding);
+        columnBindings.set(key, binding);
       }
       return binding;
     },
     nested: nested.includes.map((child) => ({
       name: child.relationName,
       alias: child.alias,
-      consume: (value) => decodeIncludePayload(contract, context, child, value, readers),
+      consume: (value) => decodeIncludePayload(contract, context, child, value, decoders),
     })),
     toOne: isToOneCardinality(include.cardinality),
   };
@@ -768,7 +774,7 @@ type IncludedRows = Record<string, unknown>[] | Record<string, unknown> | null;
 /** The caller's value of an include that reads rows. A promise only when a value in them has to wait. */
 function consumeRowInclude(
   rawChildren: readonly Record<string, unknown>[],
-  { mapRow, bindingFor, nested, toOne }: IncludeReader,
+  { mapRow, bindingFor, nested, toOne }: IncludeDecoder,
 ): IncludedRows | Promise<IncludedRows> {
   const children: Record<string, unknown>[] = [];
   const add = (decoded: Record<string, unknown>): PromiseLike<void> | undefined => {
@@ -809,15 +815,15 @@ interface IncludedColumnBinding {
   readonly ctx: SqlCodecCallContext;
 }
 
-/** What reading an include needs for every parent row, made for the first one. */
-interface IncludeReader {
+/** The row mapper and the column bindings of an include. They are made at the first parent row and used again for the others. */
+interface IncludeDecoder {
   readonly mapRow: StorageRowMapper;
   readonly bindingFor: (key: string) => IncludedColumnBinding | null;
   readonly nested: readonly IncludeConsumer[];
   readonly toOne: boolean;
 }
 
-type IncludeReaders = WeakMap<IncludeExpr, IncludeReader>;
+type IncludeDecoders = WeakMap<IncludeExpr, IncludeDecoder>;
 
 /** Reads the values of `row` into `decoded`. */
 function decodeIncludedStorageRow(
@@ -1012,7 +1018,7 @@ async function decodeCombineIncludePayload(
   include: IncludeExpr,
   branches: Readonly<Record<string, IncludeCombineBranch>>,
   raw: unknown,
-  readers: IncludeReaders,
+  decoders: IncludeDecoders,
 ): Promise<Record<string, unknown>> {
   const parsed = parseCombineEnvelope(include, raw);
   const result: Record<string, unknown> = {};
@@ -1030,7 +1036,7 @@ async function decodeCombineIncludePayload(
         context,
         syntheticInclude,
         branchRaw,
-        readers,
+        decoders,
       );
     } else {
       result[branchName] = await decodeScalarIncludePayload(

@@ -1,4 +1,5 @@
 import type { SqlMiddleware } from '@internal/sql-runtime';
+import { ifDefined } from '@internal/utils/defined';
 import pg from 'pg';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import postgres, { type PostgresClient } from '../src/runtime/postgres';
@@ -56,8 +57,8 @@ function setup({ ids = ['1', '2', '3'], ...scenario }: Scenario) {
     name: 'trace',
     familyId: 'sql',
     intercept: {
-      ...(scenario.onQuery ? { onQuery: scenario.onQuery } : {}),
-      ...(scenario.onActivity ? { onActivity: scenario.onActivity } : {}),
+      ...ifDefined('onQuery', scenario.onQuery),
+      ...ifDefined('onActivity', scenario.onActivity),
     },
     async activityStarted(activity) {
       trace.push(`started ${activity.kind}`);
@@ -165,12 +166,12 @@ describe.each(Object.keys(calls))('%s', (call) => {
   });
 });
 
-type RowIterator = AsyncIterator<{ readonly id: number }, void, unknown>;
+type PostIterator = AsyncIterator<{ readonly id: number }, void, unknown>;
 
 /** What a caller may do with the rows one by one. `note` puts what it got into the trace, between what middleware saw. */
 const readings: Record<
   string,
-  (rows: RowIterator, note: (got: PromiseLike<unknown>) => Promise<void>) => Promise<unknown>
+  (rows: PostIterator, note: (got: PromiseLike<unknown>) => Promise<void>) => Promise<unknown>
 > = {
   'one after the other': async (rows, note) => {
     for (let n = 0; n < 5; n++) await note(rows.next());
@@ -218,7 +219,7 @@ describe.each(Object.keys(calls))('the rows of %s, read by hand', (call) => {
     };
 
     await calls[call]!(db, async (rows) =>
-      readings[reading]!(rows[Symbol.asyncIterator]() as RowIterator, note),
+      readings[reading]!(rows[Symbol.asyncIterator]() as PostIterator, note),
     );
 
     expect(trace.join(' | ')).toMatchSnapshot();

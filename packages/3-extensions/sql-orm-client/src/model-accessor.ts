@@ -120,7 +120,7 @@ export function createModelAccessor<
 /**
  * The second argument of a `where` or `orderBy` callback on a collection of the model: the SQL query builder's functions, and the indexes of the model's table and, given a variant with its own table, of that table.
  */
-export function createModelCallbackTools<
+export function modelCallbackToolsOf<
   TContract extends Contract<SqlStorage>,
   ModelName extends string,
   NsId extends string,
@@ -137,7 +137,7 @@ export function createModelCallbackTools<
   const tables = ownTable === undefined ? [root] : [root, ownTable];
   const key = sharedToolsKey([namespaceId, modelName, variantValue], tables, place);
   const make = () =>
-    makeModelCallbackTools<TContract, ModelName, NsId, VariantValue>(
+    createModelCallbackTools<TContract, ModelName, NsId, VariantValue>(
       context,
       [namespaceId, modelName, variantValue],
       root,
@@ -161,10 +161,10 @@ export function createModelCallbackTools<
   >(tools);
 }
 
-/** The tools of each client's models, by what they depend on. They are frozen, and a query makes them for every callback it has. */
+/** The tools of each client's models, by {@link sharedToolsKey}. Without this, a query would make them again for each of its callbacks. They can be shared because they are frozen. */
 const sharedTools = new WeakMap<ExecutionContext, Map<string, unknown>>();
 
-/** What tells the tools of one callback from those of another. `undefined` when that is more than a few names: inside a relation filter, whose path can be anything, and for a table that goes by another name. */
+/** The key for a callback's tools, or `undefined` when they must not be shared. That is so inside a relation filter, where they depend on the path of relations, and for a table whose alias isn't its own name, because they refer to that alias. */
 function sharedToolsKey(
   model: readonly (string | undefined)[],
   tables: readonly AliasedTable[],
@@ -175,7 +175,7 @@ function sharedToolsKey(
   return JSON.stringify([...model, method, oneRow, nestedWrite]);
 }
 
-function makeModelCallbackTools<
+function createModelCallbackTools<
   TContract extends Contract<SqlStorage>,
   ModelName extends string,
   NsId extends string,
@@ -777,7 +777,7 @@ function toRelationWhereExpr<TContract extends Contract<SqlStorage>>(
   if (typeof predicate === 'function') {
     const condition = predicate(
       accessor,
-      createModelCallbackTools(context, toNamespace, to, { root, variants }, toVariantValue, place),
+      modelCallbackToolsOf(context, toNamespace, to, { root, variants }, toVariantValue, place),
     );
     assertReturnedCondition(condition, { ...place, model: relatedModelName });
     return conditionExpr(condition);

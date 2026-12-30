@@ -50,43 +50,44 @@ export function createStorageRowMapper(
   namespaceId: string,
   modelName: string,
 ): (row: Record<string, unknown>) => Record<string, unknown> {
-  return columnRenamer(getModelColumnFields(contract, namespaceId, modelName));
+  return createRowMapper(getModelColumnFields(contract, namespaceId, modelName));
 }
 
-interface Renaming {
+/** The columns of a row, and those of them that a field maps, each with its field. The others are left out of the caller's row. */
+interface RowMapping {
   readonly columns: readonly string[];
-  readonly renames: readonly { readonly column: string; readonly field: string }[];
+  readonly mappedColumns: readonly { readonly column: string; readonly field: string }[];
 }
 
-const noRenaming: Renaming = { columns: [], renames: [] };
-const lastRenamings = new WeakMap<Readonly<Record<string, string>>, Renaming>();
+const noRowMapping: RowMapping = { columns: [], mappedColumns: [] };
+const lastRowMapping = new WeakMap<Readonly<Record<string, string>>, RowMapping>();
 
-/** Maps rows from columns to fields; a column no field maps is dropped. The rows of a result have the same columns, and most queries of a model return those of the query before, so their fields are looked up only when a row has other columns. */
-function columnRenamer(
+/** Maps rows from columns to fields; a column no field maps is dropped. The fields are looked up again only when a row has other columns than the row before. The last lookup is also kept for the next query, because most queries of a model return the same columns. */
+function createRowMapper(
   columnToField: Readonly<Record<string, string>>,
 ): (row: Record<string, unknown>) => Record<string, unknown> {
-  let renaming = lastRenamings.get(columnToField) ?? noRenaming;
+  let previous = lastRowMapping.get(columnToField) ?? noRowMapping;
   return (row) => {
     const columns = Object.keys(row);
-    if (!sameNames(columns, renaming.columns)) {
-      renaming = renamingOf(columns, columnToField);
-      lastRenamings.set(columnToField, renaming);
+    if (!sameNames(columns, previous.columns)) {
+      previous = rowMappingOf(columns, columnToField);
+      lastRowMapping.set(columnToField, previous);
     }
     const mapped: Record<string, unknown> = {};
-    for (const { column, field } of renaming.renames) mapped[field] = row[column];
+    for (const { column, field } of previous.mappedColumns) mapped[field] = row[column];
     return mapped;
   };
 }
 
-function renamingOf(
+function rowMappingOf(
   columns: readonly string[],
   columnToField: Readonly<Record<string, string>>,
-): Renaming {
-  const renames = columns.flatMap((column) => {
+): RowMapping {
+  const mappedColumns = columns.flatMap((column) => {
     const field = Object.hasOwn(columnToField, column) ? columnToField[column] : undefined;
     return field === undefined ? [] : [{ column, field }];
   });
-  return { columns, renames };
+  return { columns, mappedColumns };
 }
 
 function sameNames(names: readonly string[], others: readonly string[]): boolean {
@@ -150,14 +151,14 @@ export function createPolymorphicRowMapper(
   tables: CollectionTables,
   variantValue?: string,
 ): (row: Record<string, unknown>) => Record<string, unknown> {
-  const baseMapper = captureColumnMapper(() =>
+  const baseMapper = captureRowMapper(() =>
     getModelColumnFields(contract, namespaceId, baseModelName),
   );
   const mappersByValue = new Map<string, typeof baseMapper>();
   let pinnedMapper = baseMapper;
   for (const [value, variant] of polyInfo.variants) {
     if (variantValue !== undefined && value !== variantValue) continue;
-    const mapper = captureColumnMapper(() =>
+    const mapper = captureRowMapper(() =>
       getMergedColumnToFieldMap(
         contract,
         namespaceId,
@@ -178,11 +179,11 @@ export function createPolymorphicRowMapper(
   };
 }
 
-function captureColumnMapper(
+function captureRowMapper(
   resolve: () => Readonly<Record<string, string>>,
 ): (row: Record<string, unknown>) => Record<string, unknown> {
   try {
-    return columnRenamer(resolve());
+    return createRowMapper(resolve());
   } catch (error) {
     return () => {
       throw error;
@@ -220,9 +221,11 @@ export function mapModelDataToStorageRow(
   return mapped;
 }
 
-/** The rows that `read` resolves to. It runs on the first read. */
-export function rowsReadBy<Row>(read: () => Promise<readonly Row[]>): AsyncIterableResult<Row> {
-  return rowsOnFirstRead((rows: readonly Row[]) => rows, { open: read });
+/** For rows that all have to be there before the first can be given, as when related rows are put into them. `loadAll` is called on the first read. */
+export function allRowsOnFirstRead<Row>(
+  loadAll: () => Promise<readonly Row[]>,
+): AsyncIterableResult<Row> {
+  return rowsOnFirstRead((rows: readonly Row[]) => rows, { open: loadAll });
 }
 
 export async function acquireRuntimeScope(

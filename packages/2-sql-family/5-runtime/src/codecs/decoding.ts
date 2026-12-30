@@ -14,7 +14,7 @@ import type {
   SyncCodecImpl,
 } from '@internal/sql-relational-core/ast';
 import {
-  type ColumnNames,
+  type ColumnRenames,
   isSharedColumns,
   readsDirectly,
 } from '@internal/sql-relational-core/family-wiring';
@@ -262,7 +262,7 @@ type Cells = Readonly<Record<string | number, unknown>>;
 interface ColumnBase {
   readonly alias: string;
   /** The key of the column's value in the decoded row. */
-  readonly name: string;
+  readonly key: string;
   readonly cell: string | number;
 }
 
@@ -286,28 +286,28 @@ export type RowDecoder<Source> = (row: Source) => DecodedRow | Promise<DecodedRo
 /** How one column is read. It holds nothing of the call that reads it, because queries may share it. */
 function describeColumn(
   alias: string,
-  name: string,
+  key: string,
   cell: string | number,
   decodeCtx: DecodeContext,
 ): Column {
-  if (decodeCtx.includeAliases.has(alias)) return { kind: 'include', alias, name, cell };
+  if (decodeCtx.includeAliases.has(alias)) return { kind: 'include', alias, key, cell };
   const codec = decodeCtx.codecs.get(alias);
-  if (!codec) return { kind: 'unchanged', alias, name, cell };
+  if (!codec) return { kind: 'unchanged', alias, key, cell };
   const ref = decodeCtx.columnRefs.get(alias);
-  if (decodeCtx.manyAliases.has(alias)) return { kind: 'list', alias, name, cell, codec, ref };
+  if (decodeCtx.manyAliases.has(alias)) return { kind: 'list', alias, key, cell, codec, ref };
   return readsDirectly(codec)
-    ? { kind: 'direct', alias, name, cell, codec, ref }
-    : { kind: 'waits', alias, name, cell, codec, ref };
+    ? { kind: 'direct', alias, key, cell, codec, ref }
+    : { kind: 'waits', alias, key, cell, codec, ref };
 }
 
 function describeColumns(
   aliases: readonly string[],
   cellOf: (alias: string) => string | number,
   decodeCtx: DecodeContext,
-  names: ColumnNames | undefined,
+  renames: ColumnRenames | undefined,
 ): readonly Column[] {
   return aliases.map((alias) =>
-    describeColumn(alias, names?.[alias] ?? alias, cellOf(alias), decodeCtx),
+    describeColumn(alias, renames?.[alias] ?? alias, cellOf(alias), decodeCtx),
   );
 }
 
@@ -429,19 +429,19 @@ function decodeCells(
   let waiting: CallColumn<WaitingColumn>[] | undefined;
   let includes: ColumnBase[] | undefined;
   for (const { column, ctx } of columns) {
-    const { name, kind } = column;
+    const { key, kind } = column;
     const wireValue = cells[column.cell];
-    // Every name is set here, so that the row's keys keep the order of its columns.
+    // Every key is set here, so that the row's keys keep the order of its columns.
     if (kind === 'include') {
-      decoded[name] = undefined;
+      decoded[key] = undefined;
       includes ??= [];
       includes.push(column);
     } else if (wireValue === null || kind === 'unchanged') {
-      decoded[name] = wireValue;
+      decoded[key] = wireValue;
     } else if (kind === 'direct') {
-      decoded[name] = decodeDirectly(column, wireValue, ctx);
+      decoded[key] = decodeDirectly(column, wireValue, ctx);
     } else {
-      decoded[name] = undefined;
+      decoded[key] = undefined;
       waiting ??= [];
       waiting.push({ column, ctx });
     }
@@ -459,8 +459,8 @@ function decodeIncludes(
   includes: readonly ColumnBase[] | undefined,
 ): DecodedRow {
   if (includes === undefined) return decoded;
-  for (const { alias, name, cell } of includes) {
-    decoded[name] = decodeIncludeAggregate(alias, cells[cell]);
+  for (const { alias, key, cell } of includes) {
+    decoded[key] = decodeIncludeAggregate(alias, cells[cell]);
   }
   return decoded;
 }
@@ -482,7 +482,7 @@ async function decodeWaitingCells(
   );
   const settled = await raceAgainstAbort(work, signal, 'decode');
   waiting.forEach(({ column }, index) => {
-    decoded[column.name] = settled[index];
+    decoded[column.key] = settled[index];
   });
   return decodeIncludes(cells, decoded, includes);
 }
@@ -501,23 +501,26 @@ export async function awaitRowValues(
   return Object.fromEntries(aliases.map((alias, index) => [alias, settled[index]]));
 }
 
-/** The names for the decoder to use itself, when it knows every column beforehand and each has one. */
-function namesInDecoder(
+/** `renames`, if the decoder can write each value under its new key at once. For that, it has to know the columns beforehand, and all of them need a new key. Otherwise {@link renamingDecoder} renames the columns of the decoded row. */
+function renamesIfComplete(
   aliases: readonly string[] | undefined,
-  names: ColumnNames | undefined,
-): ColumnNames | undefined {
-  return names !== undefined && aliases?.every((alias) => Object.hasOwn(names, alias)) === true
-    ? names
+  renames: ColumnRenames | undefined,
+): ColumnRenames | undefined {
+  return renames !== undefined && aliases?.every((alias) => Object.hasOwn(renames, alias)) === true
+    ? renames
     : undefined;
 }
 
-/** `decode`, followed by a copy of the row that has only the columns with a name. */
-function renamedAfter<Source>(decode: RowDecoder<Source>, names: ColumnNames): RowDecoder<Source> {
+/** `decode`, followed by a copy of the row with the new keys. Columns that `renames` lacks are left out. */
+function renamingDecoder<Source>(
+  decode: RowDecoder<Source>,
+  renames: ColumnRenames,
+): RowDecoder<Source> {
   const rename = (row: DecodedRow): DecodedRow => {
     const renamed: DecodedRow = {};
     for (const alias of Object.keys(row)) {
-      const name = Object.hasOwn(names, alias) ? names[alias] : undefined;
-      if (name !== undefined) renamed[name] = row[alias];
+      const key = Object.hasOwn(renames, alias) ? renames[alias] : undefined;
+      if (key !== undefined) renamed[key] = row[alias];
     }
     return renamed;
   };
@@ -532,13 +535,13 @@ export function recordDecoder(
   decodeCtx: DecodeContext,
   rowCtx: SqlCodecCallContext,
   listDecoder: ListDecoder,
-  names?: ColumnNames,
+  renames?: ColumnRenames,
 ): RowDecoder<Readonly<Record<string, unknown>>> {
   const { aliases, aliasSource } = decodeCtx;
-  const inDecoder = namesInDecoder(aliases, names);
+  const renamesInDecoder = renamesIfComplete(aliases, renames);
   const describe = (columns: readonly string[]) =>
     columnsOfCall(
-      describeColumns(columns, (column) => column, decodeCtx, inDecoder),
+      describeColumns(columns, (column) => column, decodeCtx, renamesInDecoder),
       rowCtx,
     );
   let declared: readonly CallColumn[] | undefined;
@@ -554,7 +557,9 @@ export function recordDecoder(
     const columns = declared ?? describe(Object.keys(row));
     return decodeCells(row, columns, rowCtx.signal, listDecoder);
   };
-  return names === inDecoder || names === undefined ? decode : renamedAfter(decode, names);
+  return renames === undefined || renamesInDecoder !== undefined
+    ? decode
+    : renamingDecoder(decode, renames);
 }
 
 /** The record that a driver would build from the values of `columns`. When a name repeats, its last value counts. */
@@ -582,9 +587,9 @@ export function recordOf(
 interface ValuesLayout {
   /** The columns of the answer. */
   readonly answered: readonly string[];
-  readonly names: ColumnNames | undefined;
-  /** Whether {@link names} still have to be given after the decoding. */
-  readonly renamedAfter: boolean;
+  readonly renames: ColumnRenames | undefined;
+  /** Whether {@link renames} still have to be given after the decoding. */
+  readonly renamesAfterwards: boolean;
   readonly columns: readonly Column[];
   readonly missing: { readonly alias: string; readonly expected: readonly string[] } | undefined;
   readonly aliasSource: DecodeContext['aliasSource'];
@@ -593,21 +598,21 @@ interface ValuesLayout {
 function valuesLayout(
   answered: readonly string[],
   decodeCtx: DecodeContext,
-  names: ColumnNames | undefined,
+  renames: ColumnRenames | undefined,
 ): ValuesLayout {
   const { aliases = [...new Set(answered)], aliasSource } = decodeCtx;
-  const inDecoder = namesInDecoder(aliases, names);
+  const renamesInDecoder = renamesIfComplete(aliases, renames);
   let missing: string | undefined;
   const position = (alias: string): number => {
     const index = answered.lastIndexOf(alias);
     if (index === -1) missing ??= alias;
     return index;
   };
-  const columns = describeColumns(aliases, position, decodeCtx, inDecoder);
+  const columns = describeColumns(aliases, position, decodeCtx, renamesInDecoder);
   return {
     answered,
-    names,
-    renamedAfter: names !== inDecoder,
+    renames,
+    renamesAfterwards: renames !== renamesInDecoder,
     columns,
     missing: missing === undefined ? undefined : { alias: missing, expected: aliases },
     aliasSource,
@@ -619,7 +624,7 @@ function layoutDecoder(
   rowCtx: SqlCodecCallContext,
   listDecoder: ListDecoder,
 ): RowDecoder<readonly unknown[]> {
-  const { answered, names, missing, aliasSource } = layout;
+  const { answered, renames, missing, aliasSource } = layout;
   const columns = columnsOfCall(layout.columns, rowCtx);
   const decode: RowDecoder<readonly unknown[]> = (values) => {
     checkAborted(rowCtx, 'decode');
@@ -630,7 +635,9 @@ function layoutDecoder(
     const cells = blindCast<Cells, 'a list is read at the positions of its values'>(values);
     return decodeCells(cells, columns, rowCtx.signal, listDecoder);
   };
-  return names !== undefined && layout.renamedAfter ? renamedAfter(decode, names) : decode;
+  return renames !== undefined && layout.renamesAfterwards
+    ? renamingDecoder(decode, renames)
+    : decode;
 }
 
 /** Decodes rows that arrive as the values of `columns`, in order. When a column name repeats, its last value counts, as in a record built from the row. */
@@ -639,9 +646,9 @@ export function valuesDecoder(
   decodeCtx: DecodeContext,
   rowCtx: SqlCodecCallContext,
   listDecoder: ListDecoder,
-  names?: ColumnNames,
+  renames?: ColumnRenames,
 ): RowDecoder<readonly unknown[]> {
-  return layoutDecoder(valuesLayout(columns, decodeCtx, names), rowCtx, listDecoder);
+  return layoutDecoder(valuesLayout(columns, decodeCtx, renames), rowCtx, listDecoder);
 }
 
 /** How one runtime decodes rows. What the contract decides for a list of columns that queries share is worked out once. */
@@ -669,25 +676,25 @@ export class RowDecoding {
     return context;
   }
 
-  /** {@link valuesDecoder}. For a context that is kept, it works out where each column is only when the answer has other columns than the last one, or the caller other names. */
+  /** {@link valuesDecoder}. For a context that is kept, it works out where each column is only when the answer has other columns than the last one, or the caller other renames. */
   valuesDecoder(
     columns: readonly string[],
     context: DecodeContext,
     rowCtx: SqlCodecCallContext,
     listDecoder: ListDecoder,
-    names: ColumnNames | undefined,
+    renames: ColumnRenames | undefined,
   ): RowDecoder<readonly unknown[]> {
-    return layoutDecoder(this.#layoutOf(columns, context, names), rowCtx, listDecoder);
+    return layoutDecoder(this.#layoutOf(columns, context, renames), rowCtx, listDecoder);
   }
 
   #layoutOf(
     columns: readonly string[],
     context: DecodeContext,
-    names: ColumnNames | undefined,
+    renames: ColumnRenames | undefined,
   ): ValuesLayout {
     const last = this.#layouts.get(context);
-    if (last && last.names === names && isArrayEqual(last.answered, columns)) return last;
-    const layout = valuesLayout(columns, context, names);
+    if (last && last.renames === renames && isArrayEqual(last.answered, columns)) return last;
+    const layout = valuesLayout(columns, context, renames);
     if (last !== undefined) this.#layouts.set(context, layout);
     return layout;
   }

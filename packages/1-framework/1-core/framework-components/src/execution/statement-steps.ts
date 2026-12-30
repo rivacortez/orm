@@ -95,7 +95,7 @@ function rowResult<Row>(value: Row): RowResult<Row> {
   return { done: false, value };
 }
 
-/** The rows of an array, each passed through `read`: what {@link SourceSteps} gives for it, without an iterator's result for each row. */
+/** The rows of an array, each passed through `read`. It gives the same rows as {@link SourceSteps}, but reads the array by index, which saves the result object that the array's own iterator makes for each row. */
 export class ArraySteps<Raw, Row> implements StatementSteps<Row> {
   readonly #rows: readonly Raw[];
   readonly #read: (raw: Raw) => Row | Promise<Row>;
