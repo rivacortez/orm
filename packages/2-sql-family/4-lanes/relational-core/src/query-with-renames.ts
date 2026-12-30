@@ -45,7 +45,7 @@ class OwnQueryMark extends Given {
   }
 }
 
-/** Marks `query` as a function of the runtime through which nobody else can see the rows. */
+/** Marks `query` as a function that the runtime itself made. That doesn't yet mean that nobody else sees its rows: a subclass may have overridden what the function calls. The runtime checks that, too, before it marks the `query` of a handle. */
 export function markOwnQuery(query: Query): void {
   new OwnQueryMark(query);
 }
