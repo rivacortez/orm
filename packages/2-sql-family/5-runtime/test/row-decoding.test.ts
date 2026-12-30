@@ -148,9 +148,10 @@ describe('the decoder of a list of columns that queries share', () => {
 });
 
 it('the codecs of any other list are looked up for each query', () => {
-  const { decoderFor, lookedUp } = codecThatSeesContexts([
+  const sameListEachTime = Object.freeze([
     ProjectionItem.of('id', ColumnRef.of('users', 'id'), { codecId: 'test/seen@1' }),
   ]);
+  const { decoderFor, lookedUp } = codecThatSeesContexts(sameListEachTime);
   decoderFor(['id']);
   decoderFor(['id']);
 

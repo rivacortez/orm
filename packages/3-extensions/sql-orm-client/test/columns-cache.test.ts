@@ -2,8 +2,16 @@ import type { AnyQueryAst } from '@internal/sql-relational-core/ast';
 import { hasColumnsCache } from '@internal/sql-relational-core/family-wiring';
 import { describe, expect, it } from 'vitest';
 import { returningProjection } from '../src/mutation-statements';
+import { collectionSelectAst } from '../src/query-plan-select';
+import type { CollectionState } from '../src/types';
 import { createCollectionFor, withReturningCapability } from './collection-fixtures';
-import { buildStiPolyContract, isSelectAst, tablesForTable } from './helpers';
+import {
+  buildStiPolyContract,
+  getTestContract,
+  isSelectAst,
+  specState,
+  tablesForTable,
+} from './helpers';
 
 function columnsOf(ast: AnyQueryAst | undefined) {
   if (ast === undefined || !isSelectAst(ast)) throw new Error('Expected a select');
@@ -48,6 +56,37 @@ describe('the columns of a read', () => {
     expect(second).toEqual(first);
     expect(second).not.toBe(first);
     expect(first && hasColumnsCache(first)).toBe(false);
+  });
+
+  it('are a list for each model, also when a model and its variants are stored in one table', () => {
+    const contract = buildStiPolyContract();
+    const tables = tablesForTable(contract, 'users');
+    const ofVariant = (variantValue?: string) =>
+      collectionSelectAst(contract, 'User', { ...specState(tables), variantValue })
+        .projection.map(({ alias }) => alias)
+        .filter((column) => column === 'role' || column === 'plan');
+
+    expect([undefined, 'admin', 'regular'].map((value) => ofVariant(value).sort())).toEqual([
+      ['plan', 'role'],
+      ['role'],
+      ['plan'],
+    ]);
+  });
+
+  it('are a list for each alias of the table', () => {
+    const contract = getTestContract();
+    const tables = tablesForTable(contract, 'users');
+    const root = tables.scope.aliasTable(tables.root.storage);
+    const aliasesReadBy = (state: CollectionState) =>
+      new Set(
+        collectionSelectAst(contract, 'User', state).projection.map(
+          ({ expr }) => expr.kind === 'column-ref' && expr.table,
+        ),
+      );
+
+    expect(root.alias).not.toBe(tables.root.alias);
+    expect(aliasesReadBy(specState(tables))).toEqual(new Set([tables.root.alias]));
+    expect(aliasesReadBy(specState({ ...tables, root }))).toEqual(new Set([root.alias]));
   });
 });
 
