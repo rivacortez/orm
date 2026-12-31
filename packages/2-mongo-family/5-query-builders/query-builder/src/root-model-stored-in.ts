@@ -41,7 +41,7 @@ export function rootModelStoredIn(
         : '';
     throw ormError(
       'ORM.COLLECTION_UNKNOWN',
-      `${call}: the contract stores no model in a collection "${collection}". It takes a collection's name in the database, not a model's.${hint} Collections: ${Object.keys(rootModels).join(', ')}`,
+      `${call}: the contract stores no root model in a collection "${collection}". It takes a collection's name in the database, not a model's.${hint} Collections: ${Object.keys(rootModels).join(', ')}`,
       { meta: { collection } },
     );
   }

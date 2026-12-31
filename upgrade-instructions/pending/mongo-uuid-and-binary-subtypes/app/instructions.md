@@ -9,7 +9,7 @@ changes:
         - '\b(?:Bytes|Binary)\b'
   - id: mongo-raw-results-hold-binary
     summary: |
-      On MongoDB, Prisma's own commands ignore the driver option `promoteBuffers: true`, set on a `MongoClient` you pass in or in the connection URL. Rows of `db.raw`, and of `db.query` after a stage such as `group` or `lookup`, hold the driver's `Binary` where they held a `Buffer`, and so do `Bson` fields.
+      On MongoDB, Prisma's own commands ignore the driver option `promoteBuffers: true`, set on a `MongoClient` you pass in or in the connection URL. Rows of `db.raw`, and of `db.mql` after a stage such as `group` or `lookup`, hold the driver's `Binary` where they held a `Buffer`, and so do `Bson` fields.
     detection:
       glob: "**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,env,env.*}"
       matches:

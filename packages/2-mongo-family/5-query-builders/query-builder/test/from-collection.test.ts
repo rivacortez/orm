@@ -26,7 +26,7 @@ describe('from()', () => {
       expect.objectContaining({
         code: 'ORM.COLLECTION_UNKNOWN',
         message:
-          'from(): the contract stores no model in a collection "Owner". It takes a collection\'s name in the database, not a model\'s. The model "Owner" is stored in the collection "owners". Collections: animals, owners, tasks',
+          'from(): the contract stores no root model in a collection "Owner". It takes a collection\'s name in the database, not a model\'s. The model "Owner" is stored in the collection "owners". Collections: animals, owners, tasks',
         meta: { collection: 'Owner' },
       }),
     );
@@ -36,6 +36,12 @@ describe('from()', () => {
     // @ts-expect-error -- 'bugs' is a root, not a collection
     expect(() => query.from('bugs')).toThrow(
       expect.objectContaining({ code: 'ORM.COLLECTION_UNKNOWN', meta: { collection: 'bugs' } }),
+    );
+  });
+
+  it('refuses a collection that stores only an embedded model, which compiles', () => {
+    expect(() => query.from('visits')).toThrow(
+      expect.objectContaining({ code: 'ORM.COLLECTION_UNKNOWN', meta: { collection: 'visits' } }),
     );
   });
 
@@ -84,7 +90,7 @@ describe('from() inside lookup()', () => {
       expect.objectContaining({
         code: 'ORM.COLLECTION_UNKNOWN',
         message:
-          'lookup() from(): the contract stores no model in a collection "bugs". It takes a collection\'s name in the database, not a model\'s. Collections: animals, owners, tasks',
+          'lookup() from(): the contract stores no root model in a collection "bugs". It takes a collection\'s name in the database, not a model\'s. Collections: animals, owners, tasks',
       }),
     );
   });

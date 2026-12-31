@@ -36,6 +36,7 @@ type Models = {
     readonly storage: { readonly fields: { readonly city: { readonly field: 'city' } } };
     readonly owner: 'Owner';
   };
+  readonly Visit: StoredModel<'visits', '_id'> & { readonly owner: 'Owner' };
 };
 
 type Row<Fields extends string> = { readonly [K in Fields]: string };
@@ -48,10 +49,11 @@ type FieldTypes = {
     readonly Task: Row<'_id' | 'title' | 'kind'>;
     readonly Bug: Row<'severity'>;
     readonly Address: Row<'city'>;
+    readonly Visit: Row<'_id'>;
   };
 };
 
-/** Typed like an emitted contract. `Cat` and `Dog` share a collection, `Bug` is a variant of `Task`, and `Address` is embedded. Its roots have names an author gave, and `owners`, which is also a collection, is not the model stored there. */
+/** Typed like an emitted contract. `Cat` and `Dog` share a collection, `Bug` is a variant of `Task`, and `Address` is embedded. `Visit` is embedded and has a collection all the same, which release 8.0.1 accepted. Its roots have names an author gave, and `owners`, which is also a collection, is not the model stored there. */
 export type SharedCollectionContract = ContractOf<Models>;
 
 type ContractOf<TModels extends MongoModelsMap<MongoContract>> = MongoContractWithTypeMaps<
@@ -106,6 +108,7 @@ export const sharedCollectionContract = blindCast<
           Task: stored('tasks', ['_id', 'title', 'kind']),
           Bug: { ...stored('tasks', ['severity']), base: crossRef('Task') },
           Address: { ...stored(undefined, ['city']), owner: 'Owner' },
+          Visit: { ...stored('visits', ['_id']), owner: 'Owner' },
         },
       },
     },
