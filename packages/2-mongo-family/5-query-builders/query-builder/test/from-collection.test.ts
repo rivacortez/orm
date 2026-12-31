@@ -26,9 +26,18 @@ describe('from()', () => {
       expect.objectContaining({
         code: 'ORM.COLLECTION_UNKNOWN',
         message:
-          'from(): the contract has no collection "Owner". Pass a collection\'s name in the database, not a model\'s. The model "Owner" is stored in the collection "owners". Collections: animals, owners, tasks',
+          'from(): the contract has no collection "Owner". Pass a collection\'s name in the database, not a model\'s. The model "Owner" is stored in the collection "owners". Collections that from() takes: owners, tasks',
         meta: { collection: 'Owner' },
       }),
+    );
+  });
+
+  it.each([
+    ['Cat', 'animals'],
+    ['Bug', 'tasks'],
+  ])('says where the model %s is stored', (model, collection) => {
+    expect(() => query.from(model as 'tasks')).toThrow(
+      `The model "${model}" is stored in the collection "${collection}".`,
     );
   });
 
@@ -44,7 +53,7 @@ describe('from()', () => {
       expect.objectContaining({
         code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'from(): can\'t be used on the collection "visits", because it stores only embedded models or variants: Visit. Use db.raw or rawCommand(...) for it. Collections that from() takes: animals, owners, tasks',
+          'from(): can\'t be used on the collection "visits", because it stores only embedded models or variants: Visit. Write the command with db.raw, or in a migration with rawAggregate(...) or rawUpdateMany(...). Collections that from() takes: owners, tasks',
         meta: { collection: 'visits', models: ['Visit'] },
       }),
     );
@@ -55,7 +64,7 @@ describe('from()', () => {
       expect.objectContaining({
         code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'from(): the collection "animals" stores several models: Cat, Dog. Nothing in a document says to which of them it belongs, so from() can\'t tell which fields it has. Write the command with db.raw, or with rawCommand(...) in a migration, where there is no db. You can also use the ORM (db.orm), but it doesn\'t tell the models apart either: each of them reads, updates and deletes the documents of all.',
+          'from(): the collection "animals" stores several models: Cat, Dog. Nothing in a document says to which of them it belongs, so from() can\'t tell which fields it has. Write the command with db.raw, or in a migration with rawAggregate(...) or rawUpdateMany(...). You can also use the ORM (db.orm), but it doesn\'t tell the models apart either: each of them reads, updates and deletes the documents of all.',
         meta: { collection: 'animals', models: ['Cat', 'Dog'] },
       }),
     );
@@ -95,7 +104,7 @@ describe('from() inside lookup()', () => {
       expect.objectContaining({
         code: 'ORM.COLLECTION_UNKNOWN',
         message:
-          'from() inside lookup(): the contract has no collection "bugs". Pass a collection\'s name in the database, not a model\'s. Collections: animals, owners, tasks',
+          'from() inside lookup(): the contract has no collection "bugs". Pass a collection\'s name in the database, not a model\'s. Collections that from() takes: owners, tasks',
       }),
     );
   });
@@ -111,8 +120,20 @@ describe('from() inside lookup()', () => {
       expect.objectContaining({
         code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'from() inside lookup(): the collection "animals" stores several models: Cat, Dog. Nothing in a document says to which of them it belongs, so from() can\'t tell which fields it has. Write the $lookup stage yourself and add it with .pipe(stage). You can also use the ORM (db.orm), but it doesn\'t tell the models apart either: each of them reads the documents of all.',
+          'from() inside lookup(): the collection "animals" stores several models: Cat, Dog. Nothing in a document says to which of them it belongs, so from() can\'t tell which fields it has. Write the $lookup stage yourself and add it with .pipe(stage). You can also use the ORM (db.orm), but it doesn\'t tell the models apart either: each of them reads, updates and deletes the documents of all.',
       }),
+    );
+  });
+
+  it('refuses a collection that stores only an embedded model', () => {
+    expect(() =>
+      query.from('owners').lookup((from) =>
+        from('visits')
+          .on((local) => ({ local: local._id, foreign: local._id }))
+          .as('visits'),
+      ),
+    ).toThrow(
+      'from() inside lookup(): can\'t be used on the collection "visits", because it stores only embedded models or variants: Visit. Write the $lookup stage yourself and add it with .pipe(stage). Collections that from() takes: owners, tasks',
     );
   });
 

@@ -376,7 +376,7 @@ export const db = sqlite({ contract, path: 'app.db' });
 
 `path` is optional at construct time (you can call `db.connect({ path })` later); omit it and the database package still returns a client. The SQLite package exposes the same `db.sql`, `db.orm`, `db.raw`, `db.prepare(...)`, `db.transaction(...)`, `db.close()`, and `[Symbol.asyncDispose]` surfaces as Postgres, with one addressing difference: SQLite has no schemas, so `db.sql` and `db.orm` are the unbound namespace itself (`db.orm.User`, `db.sql.user`) instead of Postgres's `db.orm.public.User` / `db.sql.public.user`. `db.fragment` and `tx.fragment` make a fragment, and `db.orm` holds only the models: `const titled = db.fragment({ title: { codecId: 'sqlite/text@1', nullable: false } }, (rows) => rows.where((r) => r.title.eq('Hello')));` then `await db.orm.Post.with(titled).all();`. The Mongo package shares `db.orm`, `db.close()`, and `[Symbol.asyncDispose]` but has no `db.sql` and no `db.transaction(...)`.
 
-The `db.sql` / `db.orm` surfaces stay the same in name; the operators each surface exposes are target-shaped (Mongo has no `JOIN`).
+`db.orm` has the same name on every database, and so has `db.sql` on the SQL databases. On Mongo, `db.mql` takes the place of `db.sql`. The operators each surface exposes are target-shaped (Mongo has no `JOIN`).
 
 ## Workflow — Build-system / dev-server integration
 

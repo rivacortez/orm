@@ -5,12 +5,6 @@ import { defineContract, field, model, type } from '@internal/mongo/contract-bui
 import mongoStatic from '@internal/mongo/static';
 import type { MongoContract } from '@internal/mongo-contract';
 import type { AnyMongoMigrationOperation } from '@internal/mongo-query-ast/control';
-import {
-  AggregateCommand,
-  MongoExistsExpr,
-  MongoMatchStage,
-  RawUpdateManyCommand,
-} from '@internal/mongo-query-ast/execution';
 import { mongoQuery } from '@internal/mongo-query-builder';
 import {
   deserializeMongoOps,
@@ -23,6 +17,8 @@ import {
   dataTransform,
   dropCollection,
   dropIndex,
+  rawAggregate,
+  rawUpdateMany,
   setValidation,
   validatedCollection,
 } from '@internal/target-mongo/migration';
@@ -311,7 +307,7 @@ describe('Migration authoring round-trip (factory → serialize → deserialize 
   });
 
   describe('dataTransform', () => {
-    it('changes the documents of a collection that stores two models, through rawCommand', async () => {
+    it('changes the documents of a collection that stores two models, through rawAggregate and rawUpdateMany', async () => {
       const fields = { _id: field.scalar(type.ObjectId()), name: field.scalar(type.String()) };
       const { context } = mongoStatic({
         contract: defineContract({
@@ -324,25 +320,15 @@ describe('Migration authoring round-trip (factory → serialize → deserialize 
       const query = mongoQuery({ context });
       await db.collection('animals').insertMany([{ name: 'Tom' }, { name: 'Rex', legs: 3 }]);
 
-      expect(() => query.from('animals')).toThrow('with rawCommand(...) in a migration');
+      expect(() => query.from('animals')).toThrow(
+        'in a migration with rawAggregate(...) or rawUpdateMany(...)',
+      );
       await runOps([
         dataTransform('fill-legs', {
           check: {
-            source: () =>
-              query.rawCommand(
-                new AggregateCommand('animals', [
-                  new MongoMatchStage(MongoExistsExpr.notExists('legs')),
-                ]),
-              ),
+            source: () => rawAggregate('animals', [{ $match: { legs: { $exists: false } } }]),
           },
-          run: () =>
-            query.rawCommand(
-              new RawUpdateManyCommand(
-                'animals',
-                { legs: { $exists: false } },
-                { $set: { legs: 4 } },
-              ),
-            ),
+          run: () => rawUpdateMany('animals', { legs: { $exists: false } }, { $set: { legs: 4 } }),
         }),
       ]);
 
