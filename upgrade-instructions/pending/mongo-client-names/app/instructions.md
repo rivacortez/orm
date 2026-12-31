@@ -134,4 +134,4 @@ Without `roots` in the source of the contract, `from(...)` and `db.raw.collectio
 With `roots`, there are two kinds of names that no collection's name replaces, because `from(...)` finds only root models. Release 8.0.1 accepted both. An old `contract.json` that has them still loads, and `db.orm` works as before. A new `contract emit` refuses them, and the entry `mongo-embedded-model-ownership` says how to choose the collection.
 
 - **A root whose model has no collection,** such as `roots: { comments: 'Comment' }` where `Comment` has no `collection`. `from('comments')` and `db.raw.collection('comments')` don't compile, and throw `ORM.COLLECTION_UNKNOWN`.
-- **A root whose model has both an `owner` and a collection.** If the collection stores no other model, `from('comments')` compiles, and throws `ORM.COLLECTION_UNKNOWN`. `db.raw.collection('comments')` still works.
+- **A root whose model has both an `owner` and a collection.** If the collection stores no other model, `from('comments')` compiles, and throws `ORM.OPERATION_UNSUPPORTED`. `db.raw.collection('comments')` still works.

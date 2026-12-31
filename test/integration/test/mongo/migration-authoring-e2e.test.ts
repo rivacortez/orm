@@ -324,7 +324,7 @@ describe('Migration authoring round-trip (factory → serialize → deserialize 
       const query = mongoQuery({ context });
       await db.collection('animals').insertMany([{ name: 'Tom' }, { name: 'Rex', legs: 3 }]);
 
-      expect(() => query.from('animals')).toThrow('with rawCommand(...)');
+      expect(() => query.from('animals')).toThrow('with rawCommand(...) in a migration');
       await runOps([
         dataTransform('fill-legs', {
           check: {

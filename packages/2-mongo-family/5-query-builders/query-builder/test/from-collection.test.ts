@@ -42,10 +42,10 @@ describe('from()', () => {
   it('refuses a collection that stores only an embedded model, which compiles', () => {
     expect(() => query.from('visits')).toThrow(
       expect.objectContaining({
-        code: 'ORM.COLLECTION_UNKNOWN',
+        code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'from(): the collection "visits" stores only models that are embedded in another model or are variants of one: Visit. Use db.raw or rawCommand(...) for it. Collections: animals, owners, tasks',
-        meta: { collection: 'visits' },
+          'from(): can\'t be used on the collection "visits", because it stores only embedded models or variants: Visit. Use db.raw or rawCommand(...) for it. Collections that from() takes: animals, owners, tasks',
+        meta: { collection: 'visits', models: ['Visit'] },
       }),
     );
   });
@@ -55,7 +55,7 @@ describe('from()', () => {
       expect.objectContaining({
         code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'from(): the collection "animals" stores several models: Cat, Dog. Nothing in its documents tells the models apart, so it is not known which fields they have. Use the ORM (db.orm), where a query on any of these models also reads, updates and deletes the documents of the others. Or write the command with db.raw, or with rawCommand(...) where there is only mongoQuery(...), as in a migration.',
+          'from(): the collection "animals" stores several models: Cat, Dog. Nothing in a document says to which of them it belongs, so from() can\'t tell which fields it has. Write the command with db.raw, or with rawCommand(...) in a migration, where there is no db. You can also use the ORM (db.orm), but it doesn\'t tell the models apart either: each of them reads, updates and deletes the documents of all.',
         meta: { collection: 'animals', models: ['Cat', 'Dog'] },
       }),
     );
@@ -111,7 +111,7 @@ describe('from() inside lookup()', () => {
       expect.objectContaining({
         code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'from() inside lookup(): the collection "animals" stores several models: Cat, Dog. Nothing in its documents tells the models apart, so it is not known which fields they have. Write the $lookup stage yourself and add it with .pipe(stage). Or use the ORM (db.orm), where a query on any of these models also reads the documents of the others.',
+          'from() inside lookup(): the collection "animals" stores several models: Cat, Dog. Nothing in a document says to which of them it belongs, so from() can\'t tell which fields it has. Write the $lookup stage yourself and add it with .pipe(stage). You can also use the ORM (db.orm), but it doesn\'t tell the models apart either: each of them reads the documents of all.',
       }),
     );
   });
