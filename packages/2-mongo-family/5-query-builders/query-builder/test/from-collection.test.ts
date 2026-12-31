@@ -33,11 +33,11 @@ describe('from()', () => {
   });
 
   it.each([
-    ['Cat', 'animals'],
-    ['Bug', 'tasks'],
+    ['Cat', '"animals", which from() refuses.'],
+    ['Bug', '"tasks". Collections'],
   ])('says where the model %s is stored', (model, collection) => {
     expect(() => query.from(model as 'tasks')).toThrow(
-      `The model "${model}" is stored in the collection "${collection}".`,
+      `The model "${model}" is stored in the collection ${collection}`,
     );
   });
 
@@ -53,7 +53,7 @@ describe('from()', () => {
       expect.objectContaining({
         code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'from(): can\'t be used on the collection "visits", because it stores only embedded models or variants: Visit. Write the command with db.raw, or in a migration with rawAggregate(...) or rawUpdateMany(...). Collections that from() takes: owners, tasks',
+          'from(): can\'t be used on the collection "visits", because it stores only Visit, which is embedded in Owner. In a migration, use rawAggregate(...) or rawUpdateMany(...). In an application, write the command with db.raw. Collections that from() takes: owners, tasks',
         meta: { collection: 'visits', models: ['Visit'] },
       }),
     );
@@ -64,7 +64,7 @@ describe('from()', () => {
       expect.objectContaining({
         code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'from(): the collection "animals" stores several models: Cat, Dog. Nothing in a document says to which of them it belongs, so from() can\'t tell which fields it has. Write the command with db.raw, or in a migration with rawAggregate(...) or rawUpdateMany(...). You can also use the ORM (db.orm), but it doesn\'t tell the models apart either: each of them reads, updates and deletes the documents of all.',
+          'from(): the collection "animals" stores several models: Cat, Dog. Nothing in a document says to which of them it belongs, so from() can\'t tell which fields it has. In a migration, use rawAggregate(...) or rawUpdateMany(...). In an application, write the command with db.raw. There, you can also use the ORM (db.orm), but a query on one of these models also reads, updates and deletes the documents of the others.',
         meta: { collection: 'animals', models: ['Cat', 'Dog'] },
       }),
     );
@@ -120,7 +120,7 @@ describe('from() inside lookup()', () => {
       expect.objectContaining({
         code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'from() inside lookup(): the collection "animals" stores several models: Cat, Dog. Nothing in a document says to which of them it belongs, so from() can\'t tell which fields it has. Write the $lookup stage yourself and add it with .pipe(stage). You can also use the ORM (db.orm), but it doesn\'t tell the models apart either: each of them reads, updates and deletes the documents of all.',
+          'from() inside lookup(): the collection "animals" stores several models: Cat, Dog. Nothing in a document says to which of them it belongs, so from() can\'t tell which fields it has. Write the $lookup stage yourself and add it with .pipe(stage). In an application, you can also use the ORM (db.orm), but a query on one of these models also returns the documents of the others.',
       }),
     );
   });
@@ -133,7 +133,7 @@ describe('from() inside lookup()', () => {
           .as('visits'),
       ),
     ).toThrow(
-      'from() inside lookup(): can\'t be used on the collection "visits", because it stores only embedded models or variants: Visit. Write the $lookup stage yourself and add it with .pipe(stage). Collections that from() takes: owners, tasks',
+      'from() inside lookup(): can\'t be used on the collection "visits", because it stores only Visit, which is embedded in Owner. Write the $lookup stage yourself and add it with .pipe(stage). Collections that from() takes: owners, tasks',
     );
   });
 

@@ -31,7 +31,7 @@ export interface QueryRoot<
   /**
    * Starts a query on a collection, by its name in the database, with the fields of the root model stored in it.
    *
-   * Throws for a collection that stores several root models, because nothing in its documents tells them apart. Write the command with `db.raw`, or in a migration with `rawAggregate` or `rawUpdateMany`. Or use the ORM, which doesn't tell the models apart either: each of them reads, updates and deletes the documents of all.
+   * Throws for a collection that stores several root models, because nothing in its documents tells them apart. For such a collection, write the command with `db.raw`, or in a migration with `rawAggregate` or `rawUpdateMany`. The ORM accepts it, but doesn't tell the models apart either: a query on one model also reads, updates and deletes the documents of the others.
    */
   from<K extends CollectionName<TContract>>(
     collection: K,

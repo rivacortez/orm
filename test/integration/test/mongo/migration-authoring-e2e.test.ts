@@ -321,7 +321,7 @@ describe('Migration authoring round-trip (factory → serialize → deserialize 
       await db.collection('animals').insertMany([{ name: 'Tom' }, { name: 'Rex', legs: 3 }]);
 
       expect(() => query.from('animals')).toThrow(
-        'in a migration with rawAggregate(...) or rawUpdateMany(...)',
+        'In a migration, use rawAggregate(...) or rawUpdateMany(...).',
       );
       await runOps([
         dataTransform('fill-legs', {
