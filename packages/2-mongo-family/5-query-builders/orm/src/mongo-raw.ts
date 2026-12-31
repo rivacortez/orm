@@ -20,7 +20,7 @@ export function mongoRaw<TContract extends MongoContract>(options: {
       if (!Object.hasOwn(collections, collection)) {
         throw ormError(
           'ORM.COLLECTION_UNKNOWN',
-          `raw.collection(): the contract has no collection "${collection}". It takes a collection's name in the database, not a model's. Collections: ${Object.keys(collections).join(', ')}`,
+          `raw.collection(): the contract has no collection "${collection}". Pass a collection's name in the database, not a model's. Collections: ${Object.keys(collections).join(', ')}`,
           { meta: { collection } },
         );
       }

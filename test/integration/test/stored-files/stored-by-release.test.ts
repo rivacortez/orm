@@ -31,7 +31,7 @@ interface Target {
     readonly normalizeStorage: NormalizeStorage;
   };
   readonly readsAgainAs: (ops: MigrationOps) => unknown;
-  /** The `roots` of an emitted contract, where this version names them differently than the release did. */
+  /** Turns the `roots` that the release emitted into those that this version emits. Left out if they are the same. */
   readonly rootsNow?: (released: Roots) => Roots;
   readonly emptyDatabase: (sample: Sample) => Promise<TestDatabase>;
   /** Starts a database that holds what the release left in it. */

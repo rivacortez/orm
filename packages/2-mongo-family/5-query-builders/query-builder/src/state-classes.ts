@@ -37,7 +37,7 @@ import type { ModelOf } from './lookup-builder';
 import { ormError } from './orm-errors';
 import type { ModelNestedShape, NestedDocShape } from './resolve-path';
 import { modelDocumentResultShape } from './result-shape';
-import { rootModelStoredIn } from './root-model-stored-in';
+import { rootModelNameIn } from './root-model-name-in';
 import type { ModelToDocShape, ResolveRow } from './types';
 import { resolveUpdaterResult, type UpdaterResult } from './update-ops';
 
@@ -642,7 +642,7 @@ export function createCollectionHandle<
   collection: Collection,
 ): CollectionHandle<TContract, ModelOf<TContract, Collection>> {
   const c = asMongoContract(contract);
-  const modelName = rootModelStoredIn(c, collection, 'from()');
+  const modelName = rootModelNameIn(c, collection, 'from()');
   if (!c.storage?.storageHash) {
     throw contractError(
       'CONTRACT.VALIDATION_FAILED',

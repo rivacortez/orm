@@ -31,7 +31,7 @@ export interface MongoStaticContext<
   readonly context: MongoExecutionContext<TContract>;
   readonly contract: TContract;
   readonly enums: UnboundEnums<TContract>;
-  /** Builds plans by collection name. */
+  /** The typed query builder. `mql.from('users')` takes the collection's name in the database, not the model's. */
   readonly mql: ReturnType<typeof mongoQuery<TContract>>;
   readonly raw: MongoRawClient<TContract>;
 }

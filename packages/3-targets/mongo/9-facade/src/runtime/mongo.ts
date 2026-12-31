@@ -46,6 +46,7 @@ export interface MongoClient<
   TContract extends MongoContractWithTypeMaps<MongoContract, AnyMongoTypeMaps>,
 > extends MongoPrepareMember<TContract> {
   readonly orm: MongoOrmClient<TContract>;
+  /** The typed query builder. `mql.from('users')` takes the collection's name in the database, not the model's. It only builds plans: run them with `query(plan)` or `execute(plan)`. */
   readonly mql: MongoStaticContext<TContract>['mql'];
   readonly raw: MongoRawClient<TContract>;
   readonly contract: TContract;
@@ -53,7 +54,7 @@ export interface MongoClient<
   readonly context: MongoExecutionContext<TContract>;
   /** Runs a plan from `db.mql` or `db.raw` and returns its rows. The first statement connects the client. */
   query<Row>(plan: MongoQueryPlan<Row>, options?: RuntimeExecuteOptions): AsyncIterableResult<Row>;
-  /** Runs an update or delete plan and resolves `affectedRows`: the documents that an update changed or a delete removed. The first statement connects the client. */
+  /** Runs an update or delete plan and resolves to `{ affectedRows }`, the number of documents that it changed or removed. Any other plan runs with `query(plan)`. The first statement connects the client. */
   execute(plan: MongoQueryPlan, options?: RuntimeExecuteOptions): Promise<RuntimeStatementStats>;
   connect(bindingInput?: MongoBindingInput): Promise<MongoRuntime>;
   runtime(): Promise<MongoRuntime>;

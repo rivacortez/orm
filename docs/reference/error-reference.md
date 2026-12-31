@@ -1509,7 +1509,7 @@ The operation needs a capability the contract does not require; the payload name
 
 ### ORM.COLLECTION_UNKNOWN
 
-The MongoDB query builder or raw client was given the name of a collection the contract does not have. They take a collection's name in the database, such as `users`, and not a model's name. Raised by `from(name)`, also inside `lookup()`, for a collection in which the contract stores no root model (`from(): the contract stores no root model in a collection "<name>"…`, or `lookup() from(): …`), and by `raw.collection(name)` (`raw.collection(): the contract has no collection "<name>"…`). The message lists the collections and, from `from()`, says where a model of that name is stored. Payload: `collection`.
+The MongoDB query builder or raw client can't use the name it was given for a collection. They take a collection's name in the database, such as `users`, and not a model's name. Raised by `from(name)`, also inside `lookup()`, and by `raw.collection(name)` for a collection that the contract does not have (`from(): the contract has no collection "<name>"…`). `from(name)` also raises it for a collection that stores only models that are embedded in another model or are variants of one, which a contract of release 8.0.1 can have (`from(): the collection "<name>" stores only models…`): use `db.raw` or `rawCommand(...)` for it. The message lists the collections and, from `from()`, says where a model of that name is stored. Payload: `collection`.
 
 ### ORM.COLUMN_AMBIGUOUS
 

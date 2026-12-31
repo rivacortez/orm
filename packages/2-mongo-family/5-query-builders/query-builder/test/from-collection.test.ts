@@ -26,7 +26,7 @@ describe('from()', () => {
       expect.objectContaining({
         code: 'ORM.COLLECTION_UNKNOWN',
         message:
-          'from(): the contract stores no root model in a collection "Owner". It takes a collection\'s name in the database, not a model\'s. The model "Owner" is stored in the collection "owners". Collections: animals, owners, tasks',
+          'from(): the contract has no collection "Owner". Pass a collection\'s name in the database, not a model\'s. The model "Owner" is stored in the collection "owners". Collections: animals, owners, tasks',
         meta: { collection: 'Owner' },
       }),
     );
@@ -41,7 +41,12 @@ describe('from()', () => {
 
   it('refuses a collection that stores only an embedded model, which compiles', () => {
     expect(() => query.from('visits')).toThrow(
-      expect.objectContaining({ code: 'ORM.COLLECTION_UNKNOWN', meta: { collection: 'visits' } }),
+      expect.objectContaining({
+        code: 'ORM.COLLECTION_UNKNOWN',
+        message:
+          'from(): the collection "visits" stores only models that are embedded in another model or are variants of one: Visit. Use db.raw or rawCommand(...) for it. Collections: animals, owners, tasks',
+        meta: { collection: 'visits' },
+      }),
     );
   });
 
@@ -50,7 +55,7 @@ describe('from()', () => {
       expect.objectContaining({
         code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'from(): the collection "animals" stores several root models: Cat, Dog. Nothing in its documents tells them apart, so they have no one set of fields. Through the ORM, each of these models reaches the documents of all of them. Or build the command with db.raw. Where there is only mongoQuery(...), as in a migration, use rawCommand(...).',
+          'from(): the collection "animals" stores several models: Cat, Dog. Nothing in its documents tells the models apart, so it is not known which fields they have. Use the ORM (db.orm), where a query on any of these models also reads, updates and deletes the documents of the others. Or write the command with db.raw, or with rawCommand(...) where there is only mongoQuery(...), as in a migration.',
         meta: { collection: 'animals', models: ['Cat', 'Dog'] },
       }),
     );
@@ -90,7 +95,7 @@ describe('from() inside lookup()', () => {
       expect.objectContaining({
         code: 'ORM.COLLECTION_UNKNOWN',
         message:
-          'lookup() from(): the contract stores no root model in a collection "bugs". It takes a collection\'s name in the database, not a model\'s. Collections: animals, owners, tasks',
+          'from() inside lookup(): the contract has no collection "bugs". Pass a collection\'s name in the database, not a model\'s. Collections: animals, owners, tasks',
       }),
     );
   });
@@ -106,7 +111,7 @@ describe('from() inside lookup()', () => {
       expect.objectContaining({
         code: 'ORM.OPERATION_UNSUPPORTED',
         message:
-          'lookup() from(): the collection "animals" stores several root models: Cat, Dog. Nothing in its documents tells them apart, so they have no one set of fields. Add the $lookup stage with .pipe(stage), or use the ORM, where each of these models reaches the documents of all of them.',
+          'from() inside lookup(): the collection "animals" stores several models: Cat, Dog. Nothing in its documents tells the models apart, so it is not known which fields they have. Write the $lookup stage yourself and add it with .pipe(stage). Or use the ORM (db.orm), where a query on any of these models also reads the documents of the others.',
       }),
     );
   });

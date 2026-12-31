@@ -2,7 +2,7 @@ import type { CollectionName, MongoContract, MongoModelsMap } from '@internal/mo
 import { createFieldAccessor, type FieldAccessor, type LeafExpression } from './field-accessor';
 import { ormError } from './orm-errors';
 import type { ModelNestedShape } from './resolve-path';
-import { rootModelStoredIn } from './root-model-stored-in';
+import { rootModelNameIn } from './root-model-name-in';
 import type { DocField, DocShape, ModelToDocShape } from './types';
 
 type RootModelCollection<TModel> = TModel extends
@@ -13,7 +13,7 @@ type RootModelCollection<TModel> = TModel extends
     ? Name
     : never;
 
-/** The name of the root model stored in the collection, which is a model that is neither a variant nor embedded. A union of names where the collection stores several. */
+/** The name of the root model stored in the collection, or a union of names if it stores several. A root model is one that is neither a variant nor embedded. */
 export type ModelOf<
   TContract extends MongoContract,
   Collection extends string,
@@ -122,7 +122,7 @@ export interface LookupBuilder<
  * model's `FieldAccessor` (verified in the R1.5 spike — see spec § Open
  * Questions / Resolved decisions).
  *
- * Throws for a collection that stores several root models, because nothing in its documents tells them apart: add the `$lookup` stage with `.pipe(stage)`.
+ * Throws for a collection that stores several root models, because nothing in its documents tells them apart. To join such a collection, add the `$lookup` stage yourself with `.pipe(stage)`.
  */
 export type LookupFrom<
   TContract extends MongoContract,
@@ -149,8 +149,8 @@ export function createLookupFrom<
 >(contract: TContract): LookupFrom<TContract, Shape, Nested> {
   const callable = ((collection) => {
     return createLookupBuilder({
-      collection,
-      modelName: rootModelStoredIn(contract, collection, 'lookup() from()'),
+      foreignCollection: collection,
+      modelName: rootModelNameIn(contract, collection, 'from() inside lookup()'),
     });
     // The runtime callable accepts a single `string` and returns a
     // generic `LookupBuilder`; the literal `Collection` / `ModelName`
@@ -161,7 +161,7 @@ export function createLookupFrom<
 }
 
 interface LookupBuilderRuntimeState {
-  readonly collection: string;
+  readonly foreignCollection: string;
   readonly modelName: string;
 }
 
@@ -211,7 +211,7 @@ function createLookupBuilderWithKey<Collection extends string, ModelName extends
         // runtime; the runtime state holds the same strings as plain
         // `string`. Re-brand so consumers (the lookup-stage builder)
         // can read the literals back without a downstream cast.
-        _root: state.collection as Collection,
+        _root: state.foreignCollection as Collection,
         _model: state.modelName as ModelName,
         _localField: state.localField,
         _foreignField: state.foreignField,

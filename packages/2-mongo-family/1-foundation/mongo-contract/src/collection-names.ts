@@ -9,7 +9,7 @@ type ModelCollection<TModel> = TModel extends {
 /**
  * The name of a collection the contract's models are stored in. Any string for a contract typed as plain `MongoContract`.
  *
- * It is a conditional type so that a compile error lists the collections: for an indexed type the compiler prints this type's name instead.
+ * The last `extends` changes nothing in the type, but makes a compile error list the names of the collections. Without it, the error says only `CollectionName<...>`.
  */
 export type CollectionName<TContract extends MongoContract> =
   string extends keyof MongoModelsMap<TContract>
