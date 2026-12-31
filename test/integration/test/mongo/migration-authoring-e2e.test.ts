@@ -1,8 +1,17 @@
 import { MongoControlAdapterImpl } from '@internal/adapter-mongo/control';
 import { UNBOUND_NAMESPACE_ID } from '@internal/contract/types';
 import mongoControlDriver from '@internal/driver-mongo/control';
+import { defineContract, field, model, type } from '@internal/mongo/contract-builder';
+import mongoStatic from '@internal/mongo/static';
 import type { MongoContract } from '@internal/mongo-contract';
 import type { AnyMongoMigrationOperation } from '@internal/mongo-query-ast/control';
+import {
+  AggregateCommand,
+  MongoExistsExpr,
+  MongoMatchStage,
+  RawUpdateManyCommand,
+} from '@internal/mongo-query-ast/execution';
+import { mongoQuery } from '@internal/mongo-query-builder';
 import {
   deserializeMongoOps,
   MongoMigrationRunner,
@@ -11,6 +20,7 @@ import {
 import {
   createCollection,
   createIndex,
+  dataTransform,
   dropCollection,
   dropIndex,
   setValidation,
@@ -297,6 +307,49 @@ describe('Migration authoring round-trip (factory → serialize → deserialize 
 
       const collections = await db.listCollections({ name: 'posts' }).toArray();
       expect(collections).toHaveLength(1);
+    });
+  });
+
+  describe('dataTransform', () => {
+    it('changes the documents of a collection that stores two models, through rawCommand', async () => {
+      const fields = { _id: field.scalar(type.ObjectId()), name: field.scalar(type.String()) };
+      const { context } = mongoStatic({
+        contract: defineContract({
+          models: {
+            Cat: model('Cat', { collection: 'animals', fields }),
+            Dog: model('Dog', { collection: 'animals', fields }),
+          },
+        }),
+      });
+      const query = mongoQuery({ context });
+      await db.collection('animals').insertMany([{ name: 'Tom' }, { name: 'Rex', legs: 3 }]);
+
+      expect(() => query.from('animals')).toThrow('use rawCommand(...)');
+      await runOps([
+        dataTransform('fill-legs', {
+          check: {
+            source: () =>
+              query.rawCommand(
+                new AggregateCommand('animals', [
+                  new MongoMatchStage(MongoExistsExpr.notExists('legs')),
+                ]),
+              ),
+          },
+          run: () =>
+            query.rawCommand(
+              new RawUpdateManyCommand(
+                'animals',
+                { legs: { $exists: false } },
+                { $set: { legs: 4 } },
+              ),
+            ),
+        }),
+      ]);
+
+      expect(await db.collection('animals').find().project({ _id: 0 }).toArray()).toEqual([
+        { name: 'Tom', legs: 4 },
+        { name: 'Rex', legs: 3 },
+      ]);
     });
   });
 

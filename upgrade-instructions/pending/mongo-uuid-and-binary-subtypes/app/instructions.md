@@ -59,7 +59,7 @@ For a field of a model, `migration plan` doesn't notice the change. The part of 
 
 If your application writes one of these fields, its old version writes plain bytes. Stop it before you deploy the new one, and run `count` once more in between.
 
-A read now gives lower-case text with hyphens instead of a `Uint8Array`, and a write and a filter take that text: `db.orm.users.where({ deviceId: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' })`. Change the code that converted the bytes. In the query builder and `db.raw`, pass `new UUID(text)`, with `UUID` from `@prisma/orm-mongo/bson`; text matches nothing there, without an error.
+A read now gives lower-case text with hyphens instead of a `Uint8Array`, and a write and a filter take that text: `db.orm.User.where({ deviceId: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' })`. Change the code that converted the bytes. In the query builder and `db.raw`, pass `new UUID(text)`, with `UUID` from `@prisma/orm-mongo/bson`; text matches nothing there, without an error.
 
 ### Rewrite the stored values
 
@@ -111,7 +111,7 @@ import { MongoParamRef } from '@prisma/orm-mongo/value';
 
 const uuid = new UUID('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11');
 const forms = [uuid, uuid.buffer]; // subtype 4, and plain bytes
-const user = await db.orm.users
+const user = await db.orm.User
   .where(MongoFieldFilter.in('deviceId', forms.map((form) => new MongoParamRef(form))))
   .first();
 ```
@@ -165,4 +165,4 @@ When the project moves to a Prisma 8 schema, follow the steps above from `count`
 
 ## `mongo-raw-results-hold-binary`
 
-This applies only when `promoteBuffers: true` is set on the `MongoClient` passed to `mongo({ mongoClient })`, or in the connection URL. In rows of `db.raw`, in rows of `db.query` after a stage such as `group` or `lookup`, and in a `Bson` field, binary data is now the driver's `Binary`: its bytes are `value.value()`, its subtype `value.sub_type`. A `Bytes` field is still a `Uint8Array`, and the application's own use of the client is unchanged.
+This applies only when `promoteBuffers: true` is set on the `MongoClient` passed to `mongo({ mongoClient })`, or in the connection URL. In rows of `db.raw`, in rows of `db.mql` after a stage such as `group` or `lookup`, and in a `Bson` field, binary data is now the driver's `Binary`: its bytes are `value.value()`, its subtype `value.sub_type`. A `Bytes` field is still a `Uint8Array`, and the application's own use of the client is unchanged.

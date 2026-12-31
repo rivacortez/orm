@@ -7,7 +7,7 @@ import { contract } from '../src/db';
 
 const mongoDb = mongo({ contract });
 
-const q = mongoDb.query;
+const q = mongoDb.mql;
 
 describe('query-builder write terminals (integration)', {
   timeout: timeouts.spinUpMongoMemoryServer,

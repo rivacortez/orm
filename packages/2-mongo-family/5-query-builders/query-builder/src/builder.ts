@@ -293,7 +293,7 @@ export class PipelineChain<
   > {
     const fromCallable = createLookupFrom<TContract, Shape, N>(this.#contract);
     const result = fn(fromCallable);
-    const extracted = extractLookupResult(result, this.#contract);
+    const extracted = extractLookupResult(result);
     return this.#withStage<
       Shape & Record<As, ModelArrayField<ModelName>>,
       'update-cleared',
